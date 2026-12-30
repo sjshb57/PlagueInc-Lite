@@ -1,0 +1,83 @@
+"""Fetch pinned build inputs, including SDK archives, into a local cache."""
+
+import hashlib
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+CACHE = ROOT / "cache"
+LOCK = ROOT / "modules.lock"
+PLATFORMS = {
+    32: (
+        "platform-32_r01.zip",
+        "01d8da1c900e70fcf5da39767d5444e39928935b1a5927055ce749fc348ca7ae",
+    ),
+    36: (
+        "platform-36_r02.zip",
+        "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+    ),
+}
+
+
+def sha256(path):
+    with path.open("rb") as f:
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fetch(url, digest):
+    CACHE.mkdir(exist_ok=True)
+    target = CACHE / url.rsplit("/", 1)[1]
+    if target.is_file():
+        if sha256(target) != digest:
+            raise ValueError(f"Checksum mismatch. Remove corrupt cache entry: {target}")
+        return target
+    with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+        part = Path(tmp) / target.name
+        subprocess.run(
+            [
+                "curl",
+                "--max-time",
+                "180",
+                "--retry",
+                "2",
+                "-fsSL",
+                url,
+                "-o",
+                str(part),
+            ],
+            check=True,
+        )
+        if sha256(part) != digest:
+            raise ValueError(f"Checksum mismatch: {url}")
+        part.replace(target)
+    return target
+
+
+def sdk(api=32):
+    archive, digest = PLATFORMS[api]
+    return fetch("https://dl.google.com/android/repository/" + archive, digest)
+
+
+def artifact(line):
+    coord, digest = line.split()
+    group, name, version, kind = coord.split(":")
+    base = (
+        "https://repo.maven.apache.org/maven2/"
+        if group.startswith(
+            ("com.squareup.", "org.", "com.google.guava", "javax.inject")
+        )
+        else "https://dl.google.com/dl/android/maven2/"
+    )
+    url = base + group.replace(".", "/") + f"/{name}/{version}/{name}-{version}.{kind}"
+    return fetch(url, digest)
+
+
+def modules(lock=LOCK):
+    lines = lock.read_text().splitlines()
+    with ThreadPoolExecutor(5) as pool:
+        return list(pool.map(artifact, lines))
