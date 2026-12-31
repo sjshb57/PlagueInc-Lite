@@ -166,6 +166,31 @@ def collect(src, lib, api):
     return result
 
 
+ABI_KEYS = ("types", "methods", "fields", "inherited", "callbacks", "resource_fields")
+
+
+def incompatible(report, extra=None):
+    if not report["methods"] or any(
+        row[0] != "ok" for key in ABI_KEYS for row in report[key]
+    ):
+        return True
+    if (
+        report["sdk_residue"]
+        or report["unexpected_definitions"]
+        or report["unexpected_game_refs"]
+    ):
+        return True
+    return bool(
+        extra
+        and (
+            extra["new_external_types"]
+            or extra["styleable_unavailable"]
+            or extra["linked"]["mismatches"]
+            or extra["entry_points"]["missing"]
+        )
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
@@ -189,14 +214,7 @@ def main():
     api = platform()
     report = collect(src, lib, api)
     summary = {}
-    for key in [
-        "types",
-        "methods",
-        "fields",
-        "inherited",
-        "callbacks",
-        "resource_fields",
-    ]:
+    for key in ABI_KEYS:
         summary[key] = dict(Counter(i[0] for i in report[key]))
     for k in [
         "remaining_sdk_edges",
@@ -242,26 +260,7 @@ def main():
             json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
         )
     print(json.dumps(summary, indent=2))
-    failures = any(
-        isinstance(v, dict) and set(v) - {"ok"}
-        for key, v in summary.items()
-        if key != "extended"
-    )
-    if (
-        failures
-        or report["sdk_residue"]
-        or report["unexpected_definitions"]
-        or report["unexpected_game_refs"]
-        or not summary["game_classes"]
-        or not report["methods"]
-    ):
-        return 1
-    if args.extended and (
-        extra["new_external_types"]
-        or extra["styleable_unavailable"]
-        or extra["linked"]["mismatches"]
-        or extra["entry_points"]["missing"]
-    ):
+    if incompatible(report, summary.get("extended")) or not summary["game_classes"]:
         return 1
     if args.strict and (
         report["unresolved_candidate_types"]

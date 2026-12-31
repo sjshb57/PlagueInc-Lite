@@ -138,7 +138,7 @@ class ResourceTest(unittest.TestCase):
 class BuildTest(unittest.TestCase):
     def test_lock_inputs_are_unambiguous(self):
         names = set()
-        for lock in ("modules.lock", "classpath.lock"):
+        for lock in ("modules.lock", "classpath.lock", "tools.lock"):
             for line in (ROOT / lock).read_text().splitlines():
                 coord, digest = line.split()
                 _, name, version, ext = coord.split(":")

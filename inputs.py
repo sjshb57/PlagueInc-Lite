@@ -69,7 +69,14 @@ def artifact(line):
     base = (
         "https://repo.maven.apache.org/maven2/"
         if group.startswith(
-            ("com.squareup.", "org.", "com.google.guava", "javax.inject")
+            (
+                "com.squareup.",
+                "org.",
+                "com.google.guava",
+                "javax.inject",
+                "com.beust",
+                "com.google.code.findbugs",
+            )
         )
         else "https://dl.google.com/dl/android/maven2/"
     )

@@ -3,6 +3,7 @@
 import re
 import struct
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 
 GAME = "Lcom/miniclip/plagueinc/"
@@ -78,9 +79,11 @@ class Class:
 class Index:
     def __init__(self):
         self.classes = {}
+        self.locations = {}
         self.targets = set()
         self.calls = set()
         self.pending_calls = set()
+        self.host_calls = Counter()
         self.used_fields = set()
         self.type_ids = set()
         self.static_ints = {}
@@ -96,7 +99,7 @@ class Index:
                 self.read(z.read(n), source, n)
         return self
 
-    def read(self, b, source, filename):
+    def read(self, b, source, filename, *, all_code=False):
         if b[:4] != b"dex\n" or b[4:7] not in (b"035", b"037", b"038", b"039", b"040"):
             raise ValueError("Unsupported DEX version")
 
@@ -149,7 +152,8 @@ class Index:
                 raise ValueError("Duplicate class " + name)
             item = Class(flags, ts[pi] if pi != 0xFFFFFFFF else "", typelist(it))
             self.classes[name] = item
-            scan = not source or is_game(name)
+            self.locations[name] = filename
+            scan = all_code or not source or is_game(name)
             if scan:
                 E.add(item.parent)
                 E.update(item.interfaces)
@@ -203,7 +207,7 @@ class Index:
                         and member == "<clinit>"
                         and code
                     ):
-                        words = struct.unpack_from("<%dH" % u(code + 12), b, code + 16)
+                        words = struct.unpack_from(f"<{u(code + 12)}H", b, code + 16)
                         self.arrays.update(styleable_arrays(words, fields, name))
                     if not scan:
                         continue
@@ -223,7 +227,7 @@ class Index:
                                 E.add(ts[k])
                             if n <= 0:
                                 _, off = leb(off)
-                    insns = struct.unpack_from("<%dH" % size, b, start)
+                    insns = struct.unpack_from(f"<{size}H", b, start)
                     k = 0
                     while k < size:
                         word = insns[k]
@@ -249,6 +253,8 @@ class Index:
                             mode = op - 0x6E if op < 0x74 else op - 0x74
                             key = (target, fn, desc, mode)
                             self.calls.add(key)
+                            if source:
+                                self.host_calls[name, member, sig, *key] += 1
                             if source and pending(target):
                                 self.pending_calls.add((name, member, sig, *key))
                         elif 0x52 <= op <= 0x6D:
