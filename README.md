@@ -2,7 +2,7 @@
 
 为 Android 版 Plague Inc. 构建第三方依赖 DEX，并检查现有游戏代码能否继续调用这些依赖。目标是在更新游戏时复用同一套构建和检查流程，保留原包的 `res/`、`resources.arsc`、资源类和 `assets/`。
 
-**当前可生成 arm64 未签名测试包。** 工具只读本地 APK，不运行游戏，不上传样本。仓库不包含游戏字节码或原生库。当前测试包使用整组 DEX 替换，最终发布方式留待实机验证后决定。
+**目前支持 1.28.2（183115437）的 arm64 单 APK。** 可在本地生成未签名测试包和 Morphe 整合补丁。仓库不包含游戏字节码或原生库，工具不上传样本。
 
 ## 本地构建
 
@@ -16,7 +16,7 @@ python3 verify.py local/game.apk --extended --out results/d8
 python3 build.py --shrink local/game.apk
 python3 verify.py local/game.apk --candidate cache/shrunk.zip --extended --out results/r8
 python3 strip_game.py local/game.apk
-python3 preview.py local/game.apk
+python3 preview.py local/game.apk --lite-mpp
 ```
 
 - `cache/candidate.zip` 为 D8 基线。构建不需要 APK，最低 API 为 32。
@@ -29,7 +29,7 @@ python3 preview.py local/game.apk
 `strip_game.py` 默认使用 `cache/shrunk.zip`，可用 `--candidate cache/candidate.zip` 对照 D8 基线。初次执行会另下载 `tools.lock` 固定的 smali、baksmali 和相关依赖。脚本按源 DEX 选择游戏类和依赖需要的 R 类，临时反汇编，执行 `game_rules.py`，再单线程组装和复查。所有临时操作均在缓存目录完成。
 
 - 恢复应用初始化、Activity 跳转和请求码，保留空 Intent 检查。游戏日志改用系统日志。
-- 删除广告、视频广告、同意管理、统计与崩溃上报的控制器及相关引用。移除广告专用设置入口，保留隐私政策、年龄检查和正常购买路径。
+- 删除广告、视频广告、同意管理、统计与崩溃上报的控制器及相关引用。移除广告专用设置入口，保留隐私政策、年龄检查和游戏购买相关代码。清单裁剪对商店功能的影响见下文。
 - 基因菜单使用原有锁定提示。解药试用在需要广告时显示不可用提示。疫情模式隐藏广告按钮并保留购买按钮，不触发奖励或广告失败后继续游戏的回调。
 - 任务提交沿用原 UID。保留供原生层查找的统计入口签名，移除发送逻辑和已识别的 Java 到原生统计调用。
 
@@ -37,15 +37,36 @@ python3 preview.py local/game.apk
 
 更新游戏时，先重新生成对应版本的候选库并运行扩展检查，再执行剥离。脚本遇到不识别的调用结构、残留 SDK 类型、资源映射变化、JNI 声明变化或关键调用丢失会停止。优先复核报错方法及其调用者。不要将缓存中的旧 DEX 用于新版本。
 
-## 测试包与原生补丁
+## 本地构建与 Morphe 的分工
 
-`python3 preview.py local/game.apk` 校验源 APK 和 `cache/lite.zip` 是否与 `cache/lite.json` 一致，更新清单和主库，生成 `cache/lite-unsigned.apk`。原包已有的签名会失效并被移除。使用完整单 APK 构建时保留原有 assets。样本缺少 assets 时，须先补回同版本的完整 assets，再对齐、签名和测试。请提前备份存档，不同签名无法直接覆盖安装。
+| 步骤 | 处理内容 |
+| --- | --- |
+| Lite 构建 | 从同版 APK 提取游戏类和 R 类，改写 SafeDK 和广告调用，使用 R8 构建第三方依赖，检查 JNI、资源和跨库引用 |
+| Morphe 整合补丁 | 检查包名、版本及入口，移除旧类，按顺序载入整组 Lite DEX，清理清单，修改原生库并删除已确认的 SDK 库 |
+| 本地预览 | 直接组装未签名 APK，复用同一组清单规则和原生处理代码，用于对比 Morphe 的输出 |
 
-- 清单按名称移除 WorkManager、Room 和 Chartboost 的失效入口，保留其他启动项。恢复 Billing 权限、商店查询、版本信息和 4 个非导出 Activity。Play Core 主题 ID 取自原资源表。未登记 DataTransport 后台组件。
-- 主库按 ELF 符号和 PLT 重定位识别日志、错误报告函数，跳过 Sentry 上报，保留系统日志、解锁和清理。移除 `DT_NEEDED`，将相关重定位标记为 `R_AARCH64_NONE`，清除对应导入名称并保留符号表索引。包内不需要 `libsentry.so`。
-- 目前支持 1.28.2 的 arm64 单 APK。缺少所需的 ELF 节、调用模式发生变化或清单仍有找不到的入口时停止。不要在不匹配的版本上复用生成的 SO。
+`preview.py` 打包前将源 APK 和 DEX 的 SHA-256 与 `cache/lite.json` 进行核对。使用完整 APK 时保留 assets。样本缺少 assets 时，安装前要先补回同版本的完整 assets，再对齐和签名。请提前备份存档，不同签名无法直接覆盖安装。
 
-只构建 Morphe 补丁可运行 `python3 preview.py --mpp`，输出 `cache/PlagueInc-Native-Sentry.mpp`。此补丁基于 Patcher 2.9.1，只处理原生 Sentry，供已替换 Lite DEX、仍使用原始主库的包使用。补丁与本地打包复用同一份 Kotlin 实现。整合包已包含该修改，无需重复应用。源码位于 `morphe/patches/`，使用 `preview.lock` 固定编译工具版本。
+- `python3 preview.py local/game.apk --lite-mpp` 同时生成 `cache/lite-unsigned.apk` 和 `cache/PlagueInc-Lite.mpp`。在 Morphe 中导入后，对同版本、包含原始 DEX 和主库的单 APK 只应用 **Plague Inc. Lite**。整合补丁包含本地游戏代码，请勿上传至公共仓库或发布页。
+- 省略 `--lite-mpp` 时只生成未签名 APK。该 APK 已包含全部修改，不要重复打补丁。
+- `python3 preview.py --mpp` 无需游戏文件。它仅生成 `cache/PlagueInc-Native-Sentry.mpp`，给已经替换 Lite DEX 且仍使用原始主库的 APK 单独移除原生 Sentry。不要和整合补丁一起使用。
+
+Morphe 源码位于 `morphe/patches/`。Patcher 2.9.1 先运行依赖补丁清空旧类，再通过 `extendWithAll` 合并本地生成的 DEX。整合补丁内的清单与原生修改和 DEX 配套执行。更新时先检查 `NativePatch.kt` 里的目标版本，再重新构建对应的 DEX。不要跨版本使用旧补丁。
+
+### 清单与原生库
+
+`LiteRules.kt` 只删除匹配的声明。从原版或已手动精简的清单开始均可。保留原有启动、生命周期、游戏和年龄检查入口，移除广告、统计、WorkManager、Room 等入口。默认移除 Billing 权限、商店查询、Billing 元数据和 4 个 Billing 或 Google Play Activity。购买、商店跳转或部分 Google Play 弹窗可能无法正常使用。
+
+补丁根据 ELF 符号和 PLT 重定位找到主库中的 Sentry 调用，保留系统日志、解锁和清理。移除对 `libsentry.so` 的硬依赖和对应导入，再删除 SDK 库。只删除 `libsentry.so` 会导致原版主库加载失败。
+
+| 来源 | arm64 库 | 处理 |
+| --- | --- | --- |
+| 游戏与 C++ 运行库 | `libPlagueIncAndroidNative.so`、`libc++_shared.so` | 修改主库，原样保留运行库 |
+| Sentry | `libsentry.so`、`libsentry-android.so` | 解除依赖后删除 |
+| AppLovin、Unity | `libapplovin-native-crash-reporter.so`、`libunitycoherencenative.so` | 删除 |
+| APM、PGL、广告布局和预加载 | `libapminsighta.so`、`libapminsightb.so`、`libnms.so`、`libbuffer_pgl.so`、`libfile_lock_pgl.so`、`libpglarmor.so`、`libtt_ugen_layout.so` | 删除 |
+
+仅匹配 `lib/arm64-v8a/` 下列出的文件。新增的未知 SO 和 assets 中的同名文件会保留，缺少游戏主库或 C++ 运行库则停止。
 
 ## 如何看报告
 
@@ -69,7 +90,7 @@ python3 preview.py local/game.apk
 
 ## 验证范围
 
-当前样本为修改过清单的 1.28.2 单 APK。`verify.py` 使用原包做候选库兼容性检查，`strip_game.py` 才生成移除相关代码后的本地 DEX。下表先比较纯第三方依赖，再列出整合结果。
+测试输入使用同版的 9 个 DEX，分别搭配手动精简过的清单及 6 个库、原版清单及 13 个库。`verify.py` 使用原包做候选库兼容性检查，`strip_game.py` 才生成移除相关代码后的本地 DEX。下表先比较纯第三方依赖，再列出整合结果。
 
 | 本地实测 | D8 基线 | R8 裁剪 |
 | --- | ---: | ---: |
@@ -91,6 +112,8 @@ python3 preview.py local/game.apk
 
 样本有部分属性索引与 AAR 的 `R.txt` 排列不同。按原包数组和链接后的属性名核对，上表所列索引均指向预期属性。读取器仅支持部分直线型数组初始化代码和 DEX 035、037–040，无法穷举反射、JNI 回调、运行时加载、资源内联和各平台分支。
 
-对输入 APK 的严格检查仍返回 `2`，其中清单差异由后续打包步骤处理。当前样本打包后移除 17 个失效入口，保留或补回的 17 个入口均能在新 DEX 中找到。主库移除 10 个 Sentry 导入，覆盖 5 个函数中的 33 处调用，560 个 JNI 导出保持不变。两千余个 res 文件及资源表内容不变。
+对输入 APK 的严格检查仍可能返回 `2`，其中清单差异由打包步骤处理。1.28.2 原版清单的 107 个类入口中移除 94 个，手动精简版的 30 个中移除 17 个。两者最终的 13 个入口均能在 Lite DEX 中找到。主库移除 10 个 Sentry 导入，覆盖 5 个函数中的 33 处调用，560 个 JNI 导出保持不变。
 
-Google Billing 的日志代码仍引用 DataTransport 及编码依赖。尚未完成这部分的独立裁剪和真实网络验证。缺少完整 assets，未做真机启动、存档、购买或年龄检查验证。
+本地预览原样保留 2,017 个 res 文件和资源表。Morphe Patcher 2.9.1 实测保留全部 res 文件，重写了资源表，AAPT2 导出的资源 ID 和内容一致。Patcher 将两个 DEX 的版本头改为 037，其他字节与本地预览一致。
+
+Google Billing 的日志代码仍引用 DataTransport 及编码依赖，尚未完成独立裁剪和真实网络验证。前一版精简包已获真机可用反馈。本轮合并清单及原生库清理后，已用缺少 assets 的样本验证补丁执行和打包，仍需在完整游戏上验证启动、存档、商店及年龄检查。

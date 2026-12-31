@@ -1,4 +1,4 @@
-"""Assemble a local unsigned APK from the verified DEX pair and the matching input."""
+"""Build a local unsigned APK and optional Morphe bundle from verified Lite DEX."""
 
 import argparse
 import io
@@ -13,12 +13,11 @@ import zipfile
 from pathlib import Path
 
 from dexscan import Index, pending
-from inputs import CACHE, LOCK, ROOT, artifact, modules, sdk, sha256
-from resources import resource_names, xml_entries
+from inputs import CACHE, ROOT, artifact, modules, sdk, sha256
+from resources import xml_entries
 
 MANIFEST = "AndroidManifest.xml"
 GAME = "lib/arm64-v8a/libPlagueIncAndroidNative.so"
-SENTRY = "lib/arm64-v8a/libsentry.so"
 DEX = re.compile(r"classes[0-9]*\.dex")
 SIGNATURE = re.compile(
     r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC)|SIG-[^/]+)", re.I
@@ -65,8 +64,25 @@ def compile_preview(tmp):
     return output, cp
 
 
-def build_patch(tmp):
-    compiled, cp = compile_preview(tmp)
+def write_payload(out, payload):
+    root = "extensions/plagueinc/"
+    with zipfile.ZipFile(payload) as dex:
+        names = dex.namelist()
+        expected = ["classes.dex"] + [
+            f"classes{i}.dex" for i in range(2, len(names) + 1)
+        ]
+        if sorted(names) != sorted(expected):
+            raise ValueError("Expected consecutive root DEX files")
+        out.writestr(zipfile.ZipInfo(root + "dex.list"), "\n".join(expected))
+        for name in expected:
+            out.writestr(
+                zipfile.ZipInfo(root + name), dex.read(name), zipfile.ZIP_DEFLATED
+            )
+
+
+def build_patch(tmp, compiled, cp, payload=None):
+    stem = "PlagueInc-Lite" if payload else "PlagueInc-Native-Sentry"
+    exclude = "RemoveNativeSentryPatchKt" if payload else "LitePatchKt"
     patch = tmp / "native.jar"
     version = pinned("preview.lock", "morphe-patcher").stem.removeprefix(
         "morphe-patcher-"
@@ -74,11 +90,15 @@ def build_patch(tmp):
     with zipfile.ZipFile(compiled) as src, zipfile.ZipFile(patch, "w") as out:
         out.writestr(
             zipfile.ZipInfo("META-INF/MANIFEST.MF"),
-            "Manifest-Version: 1.0\r\nName: PlagueInc-Lite\r\nVersion: 0.1.0\r\n"
+            f"Manifest-Version: 1.0\r\nName: {stem}\r\nVersion: 0.2.0\r\n"
             f"Patcher-Version: {version}\r\n\r\n",
         )
         for entry in src.infolist():
-            if entry.filename.startswith("app/") and entry.filename.endswith(".class"):
+            if (
+                entry.filename.startswith("app/")
+                and entry.filename.endswith(".class")
+                and exclude not in entry.filename
+            ):
                 out.writestr(entry, src.read(entry))
     android = tmp / "android.jar"
     with zipfile.ZipFile(sdk()) as z:
@@ -103,7 +123,9 @@ def build_patch(tmp):
     subprocess.run([*cmd, patch], check=True)
     with zipfile.ZipFile(patch, "a") as out:
         out.writestr(zipfile.ZipInfo("classes.dex"), (tmp / "classes.dex").read_bytes())
-    target = CACHE / "PlagueInc-Native-Sentry.mpp"
+        if payload:
+            write_payload(out, payload)
+    target = CACHE / (stem + ".mpp")
     patch.replace(target)
     print(target)
 
@@ -117,28 +139,12 @@ def check_input(apk, dex, report):
     return index.classes.keys()
 
 
-def prepare(apk, src, tmp, classes):
+def prepare(apk, src, tmp, classes, compiled, cp):
     names = src.namelist()
     if len(names) != len(set(names)):
         raise ValueError("Duplicate APK entries")
-    if [p for p in names if p.endswith("/libPlagueIncAndroidNative.so")] != [GAME]:
-        raise ValueError("Expected a single APK with arm64 game library")
-    resources = resource_names(src.read("resources.arsc"))
-    (theme,) = (
-        rid
-        for rid, name in resources.items()
-        if name == "style/Theme_PlayCore_Transparent"
-    )
-    (billing,) = (
-        line.split(":")[2]
-        for line in LOCK.read_text().splitlines()
-        if line.startswith("com.android.billingclient:billing:")
-    )
-    compiled, cp = compile_preview(tmp)
     cp = str(compiled) + os.pathsep + cp
-    subprocess.run(
-        ["java", "-cp", cp, "PreviewKt", apk, tmp, billing, str(theme)], check=True
-    )
+    subprocess.run(["java", "-cp", cp, "PreviewKt", apk, tmp], check=True)
     manifest = (tmp / MANIFEST).read_bytes()
     native = (tmp / Path(GAME).name).read_bytes()
     roots = xml_entries(manifest, True)
@@ -150,11 +156,13 @@ def prepare(apk, src, tmp, classes):
     print(
         f"Manifest: {len(roots)} resolved entries, {len(xml_entries(src.read(MANIFEST), True) - roots)} removed"
     )
-    return {MANIFEST: manifest, GAME: native}
+    removed = set((tmp / "removed.txt").read_text().splitlines())
+    print(f"Removed {len(removed)} native SDK libraries")
+    return {MANIFEST: manifest, GAME: native}, removed
 
 
-def preserve(name):
-    return not (DEX.fullmatch(name) or SIGNATURE.fullmatch(name) or name == SENTRY)
+def preserve(name, removed):
+    return not (DEX.fullmatch(name) or SIGNATURE.fullmatch(name) or name in removed)
 
 
 def copy_entry(out, info, stream):
@@ -174,11 +182,11 @@ def copy_entry(out, info, stream):
         shutil.copyfileobj(stream, target, 1024 * 1024)
 
 
-def assemble(src, dex, changes, output):
+def assemble(src, dex, changes, output, removed=()):
     with zipfile.ZipFile(output, "w") as out:
         for entry in src.infolist():
             name = entry.filename
-            if preserve(name):
+            if preserve(name, removed):
                 with (
                     io.BytesIO(changes[name])
                     if name in changes
@@ -192,7 +200,9 @@ def assemble(src, dex, changes, output):
                 copy_entry(out, entry, stream)
 
     with zipfile.ZipFile(output) as result:
-        expected = {n for n in src.namelist() if preserve(n)} | set(dex.namelist())
+        expected = {n for n in src.namelist() if preserve(n, removed)} | set(
+            dex.namelist()
+        )
         if set(result.namelist()) != expected or result.testzip():
             raise ValueError("Invalid APK entry list or CRC")
         for name in expected:
@@ -204,12 +214,12 @@ def assemble(src, dex, changes, output):
                 raise ValueError(f"Unexpected content change: {name}")
 
 
-def main(apk):
+def main(apk, lite_mpp=False):
     CACHE.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=CACHE) as folder:
         tmp = Path(folder)
         if apk is None:
-            build_patch(tmp)
+            build_patch(tmp, *compile_preview(tmp))
             return
         dex = CACHE / "lite.zip"
         target = CACHE / "lite-unsigned.apk"
@@ -217,15 +227,18 @@ def main(apk):
             raise ValueError("Output must differ from input")
         report = json.loads((CACHE / "lite.json").read_text(encoding="utf8"))
         classes = check_input(apk, dex, report)
+        compiled, cp = compile_preview(tmp)
         with zipfile.ZipFile(apk) as src, zipfile.ZipFile(dex) as payload:
-            changes = prepare(apk, src, tmp, classes)
-            assemble(src, payload, changes, tmp / target.name)
+            changes, removed = prepare(apk, src, tmp, classes, compiled, cp)
+            assemble(src, payload, changes, tmp / target.name, removed)
             if not any(
                 n.startswith("assets/") and not n.endswith("/") for n in src.namelist()
             ):
                 print(
                     "No assets in source. Restore the matching assets before signing and testing."
                 )
+        if lite_mpp:
+            build_patch(tmp, compiled, cp, dex)
         (tmp / target.name).replace(target)
         print(f"{target}  {sha256(target)}")
 
@@ -239,4 +252,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Build the standalone native patch without an APK",
     )
-    main(parser.parse_args().apk)
+    parser.add_argument(
+        "--lite-mpp",
+        action="store_true",
+        help="Also package the verified game DEX for private use in Morphe",
+    )
+    args = parser.parse_args()
+    if args.lite_mpp and args.apk is None:
+        parser.error("--lite-mpp requires a source APK")
+    main(args.apk, args.lite_mpp)

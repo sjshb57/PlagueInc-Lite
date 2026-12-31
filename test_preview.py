@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 from inputs import sha256
-from preview import GAME, MANIFEST, SENTRY, assemble, check_input
+from preview import GAME, MANIFEST, assemble, check_input, write_payload
 
 
 class PreviewTest(unittest.TestCase):
@@ -27,17 +27,20 @@ class PreviewTest(unittest.TestCase):
         source, payload, output = io.BytesIO(), io.BytesIO(), io.BytesIO()
         kept = {
             "assets/classes.dex": b"nested",
+            "assets/libnms.so": b"untouched",
+            "lib/arm64-v8a/libc++_shared.so": b"runtime",
             "res/图.png": b"res",
             "resources.arsc": b"table",
             "META-INF/services/example": b"provider",
             "lib/arm64-v8a/libother.so": b"other",
         }
+        libraries = {"lib/arm64-v8a/libsentry.so", "lib/arm64-v8a/libnms.so"}
         removed = [
             "classes3.dex",
             "META-INF/MANIFEST.MF",
             "META-INF/OLD.SF",
             "META-INF/OLD.RSA",
-            SENTRY,
+            *libraries,
         ]
         changes = {MANIFEST: b"manifest", GAME: b"patched"}
         with zipfile.ZipFile(source, "w") as z:
@@ -48,7 +51,7 @@ class PreviewTest(unittest.TestCase):
         with zipfile.ZipFile(payload, "w") as z:
             z.writestr("classes.dex", b"new")
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(payload) as dex:
-            assemble(src, dex, changes, output)
+            assemble(src, dex, changes, output, libraries)
         with zipfile.ZipFile(output) as z:
             self.assertEqual(
                 {n: z.read(n) for n in z.namelist()},
@@ -59,6 +62,34 @@ class PreviewTest(unittest.TestCase):
                 lengths = struct.unpack_from("<HH", output.getvalue(), pos + 26)
                 align = 16384 if entry.filename.endswith(".so") else 4
                 self.assertEqual((pos + 30 + sum(lengths)) % align, 0)
+
+    def test_payload_contains_only_root_dex_in_order(self):
+        src, result = io.BytesIO(), io.BytesIO()
+        names = ["classes.dex", "classes2.dex", "classes3.dex"]
+        with zipfile.ZipFile(src, "w") as z:
+            for name in names:
+                z.writestr(name, name.encode())
+        with zipfile.ZipFile(result, "w") as z:
+            z.writestr("classes.dex", b"patch")
+            write_payload(z, src)
+        root = "extensions/plagueinc/"
+        with zipfile.ZipFile(result) as z:
+            self.assertEqual(z.read("classes.dex"), b"patch")
+            self.assertEqual(z.read(root + "dex.list").decode().splitlines(), names)
+            for name in names:
+                self.assertEqual(z.read(root + name), name.encode())
+
+    def test_payload_rejects_unexpected_files_and_missing_dex(self):
+        for name in ("classes2.dex", "assets/classes.dex", "AndroidManifest.xml"):
+            with self.subTest(name=name):
+                src = io.BytesIO()
+                with zipfile.ZipFile(src, "w") as z:
+                    z.writestr(name, b"other")
+                with (
+                    zipfile.ZipFile(io.BytesIO(), "w") as out,
+                    self.assertRaises(ValueError),
+                ):
+                    write_payload(out, src)
 
     def test_dex_archive_cannot_replace_other_files(self):
         buf = io.BytesIO()
