@@ -1,6 +1,7 @@
 """Resolve members and compare the original game ABI with candidate libraries."""
 
-from lite.game.targets import GAME, SEPARATE, is_game, is_r, pending
+from lite.analysis.platform import host_platform
+from lite.game.targets import HOST, is_external, is_game, is_r, pending
 
 VIS_PUBLIC = 1
 VIS_PROTECTED = 4
@@ -65,14 +66,13 @@ def abstract_methods(classes, iface):
 
 def collect(src, lib, api):
     # The original input supplies game and R classes. Check each dependency against the candidate and platform only.
-    original = api | src.classes
+    host_api = host_platform(src, api)
+    original = host_api | src.classes
     clean = api | lib.classes
     game = {t: c for t, c in src.classes.items() if is_game(t)}
-    merged = clean | game
+    merged = host_api | lib.classes | game
     external = {
-        t
-        for t in src.targets
-        if not t.startswith((GAME, *SEPARATE)) and t not in api and t in src.classes
+        t for t in src.targets if is_external(t) and t not in api and t in src.classes
     }
     result = {"types": []}
     for t in sorted(external):
@@ -99,7 +99,7 @@ def collect(src, lib, api):
         if x not in game or (m, sig) in game[x].methods:
             continue
         before, _ = resolve(original, x, m, sig)
-        if not before or before.startswith(GAME) or before in api:
+        if not before or before.startswith(HOST) or before in host_api:
             continue
         after, flags = resolve(merged, x, m, sig)
         status = (
@@ -148,7 +148,7 @@ def collect(src, lib, api):
         t for t in lib.targets | lib.classes.keys() | lib.type_ids if pending(t)
     )
     result["unexpected_definitions"] = sorted(
-        t for t in lib.classes if is_r(t) or t.startswith(GAME)
+        t for t in lib.classes if is_r(t) or t.startswith(HOST)
     )
     result["unresolved_members"] = []
     for field, refs in ((False, lib.calls), (True, lib.used_fields)):

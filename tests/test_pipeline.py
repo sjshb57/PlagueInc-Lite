@@ -8,13 +8,45 @@ from unittest.mock import patch
 
 from lite.__main__ import execute, parse_args
 from lite.analysis.abi import collect
-from lite.analysis.dex import Index
+from lite.analysis.dex import Class, Index
 from lite.analysis.instructions import instructions
+from lite.analysis.platform import host_platform
 from lite.archives import dex_names
+from lite.game.targets import HELP_DESK, HELPERS, is_external, is_game
 from lite.morphe import LITE, NATIVE, sources
 
 
 class DexTest(unittest.TestCase):
+    def test_support_code_comes_from_game_not_dependencies(self):
+        self.assertTrue(is_game(HELP_DESK))
+        self.assertFalse(is_external(HELP_DESK))
+        self.assertFalse(is_game("Lcom/ndemiccreations/supportnexus2/Example;"))
+        self.assertTrue(is_external("Lkotlin/UByte;"))
+        self.assertFalse(any(map(is_external, HELPERS)))
+        candidate = Index()
+        candidate.classes[HELP_DESK] = Class(1, "", ())
+        result = collect(Index(), candidate, {})
+        self.assertEqual(result["unexpected_definitions"], [HELP_DESK])
+
+    def test_back_dispatcher_is_scoped_to_help_desk_inputs(self):
+        src = Index()
+        activity = "Landroid/app/Activity;"
+        dispatcher = "Landroid/window/OnBackInvokedDispatcher;"
+        key = ("getOnBackInvokedDispatcher", "()" + dispatcher)
+        api = {activity: Class(1, "", ())}
+        newer = {
+            activity: Class(1, "", (), {key: 1, ("unrelated", "()V"): 1}),
+            dispatcher: Class(1, "", ()),
+        }
+        with patch("lite.analysis.platform.back_api", return_value=newer):
+            self.assertIs(host_platform(src, api), api)
+            src.classes[HELP_DESK] = Class(1, activity, ())
+            merged = host_platform(src, api)
+        self.assertIn(dispatcher, merged)
+        self.assertEqual(merged[activity].methods, {key: 1})
+        self.assertNotIn(dispatcher, api)
+        self.assertFalse(api[activity].methods)
+
     def test_numeric_order_and_nested_assets(self):
         names = ["classes.dex", *(f"classes{i}.dex" for i in range(2, 12))]
         with zipfile.ZipFile(io.BytesIO(), "w") as archive:

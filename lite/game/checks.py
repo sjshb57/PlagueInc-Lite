@@ -4,15 +4,16 @@ from collections import Counter
 from dataclasses import replace
 
 from lite.analysis.abi import STATIC, resolve
+from lite.analysis.platform import host_platform
 
-from .targets import GAME, MAIN, TELEMETRY, is_r, pending
+from .targets import GAME, HELPERS, HOST, MAIN, TELEMETRY, is_r, pending
 
 
 def native_methods(index):
     return {
         (t, m, s, f)
         for t, c in index.classes.items()
-        if t.startswith(GAME)
+        if t.startswith(HOST)
         for (m, s), f in c.methods.items()
         if f & 0x100
     }
@@ -87,13 +88,13 @@ def check_host(src, host, lib, api, kept, unused):
     for t, m, s, _ in host.calls:
         if (t + "->" + m + s).startswith(TELEMETRY) or m.startswith("safedk_"):
             raise ValueError("Remaining reporting or SafeDK call: " + m)
-    combined = api | lib.classes | host.classes
+    combined = host_platform(src, api) | lib.classes | host.classes
     unknown = host.targets - combined.keys()
     if unknown:
         raise ValueError("Unresolved host types: " + str(sorted(unknown)[:5]))
     for field, refs in [(False, host.calls), (True, host.used_fields)]:
         for t, m, s, mode in refs:
-            if t not in host.classes and t != "Landroid/util/Log;":
+            if t not in host.classes and t not in HELPERS and t != "Landroid/util/Log;":
                 continue
             owner, flags = resolve(combined, t, m, s, field)
             if not owner or bool(flags & STATIC) != (mode if field else mode == 3):

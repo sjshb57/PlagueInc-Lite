@@ -14,7 +14,7 @@ from lite.analysis.dex import Index
 from lite.archives import dex_names, write_dex
 from lite.game.checks import check_host
 from lite.game.rules import rewrite
-from lite.game.targets import GAME, is_game, is_r, pending
+from lite.game.targets import GAME, HELPERS, HOST, is_game, is_r, pending
 from lite.inputs import MIN_API, modules, sha256
 from lite.verify import assess
 
@@ -88,7 +88,7 @@ def patch(folder, wanted, counts, unused):
             if t in unused:
                 output = trim_constants(source, unused[t])
             else:
-                output = rewrite(t, source, counts) if t.startswith(GAME) else source
+                output = rewrite(t, source, counts) if t.startswith(HOST) else source
         except (IndexError, ValueError, KeyError, StopIteration) as e:
             raise ValueError(f"Cannot safely adapt {t}: {e}") from e
         if output is None:
@@ -131,7 +131,8 @@ def build(apk, candidate, out, src, lib, api):
             f"{coordinate}: APK {pair['apk']}, using verified version {pair['locked']}"
         )
     resources = {t for t in lib.targets | src.targets if is_r(t) and t in src.classes}
-    wanted = {t for t in src.classes if t.startswith(GAME)} | resources
+    helpers = (src.targets & HELPERS & src.classes.keys()) - lib.classes.keys()
+    wanted = {t for t in src.classes if t.startswith(HOST)} | resources | helpers
     counts = Counter()
     cp = os.pathsep.join(map(str, modules("tools.lock")))
     result = out / "lite.zip"
@@ -159,7 +160,8 @@ def build(apk, candidate, out, src, lib, api):
         with zipfile.ZipFile(result) as z:
             counts.update(
                 game_classes=sum(is_game(t) for t in kept),
-                extra_resource_classes=sum(not is_game(t) for t in kept),
+                extra_resource_classes=sum(not is_game(t) and is_r(t) for t in kept),
+                compiler_helpers=len(helpers),
                 total_classes=len(final.classes),
                 host_bytes=len(data),
                 dex_files=len(z.infolist()),

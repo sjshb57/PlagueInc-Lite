@@ -9,14 +9,18 @@ import app.morphe.patcher.patch.deleteResource
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.resourceFile
 
-private val target = AppTarget("1.28.2", mapOf(SupportedAbi.ARM64_V8A to 183115437), minSdk = 32)
-internal val plagueInc = Compatibility(
-    "com.miniclip.plagueinc", "Plague Inc.", apkFileType = ApkFileType.APK, targets = listOf(target)
+private const val PACKAGE = "com.miniclip.plagueinc"
+internal val gameTargets = listOf(
+    AppTarget("1.28.2", mapOf(SupportedAbi.ARM64_V8A to 183115437), minSdk = 32),
+    AppTarget("1.28.3", mapOf(SupportedAbi.ARM64_V8A to 185279581), minSdk = 32),
 )
 
-internal fun checkTarget(packageName: String, version: String, code: Long) {
-    require(packageName == plagueInc.packageName && target.supports(version, code)) {
-        "This payload requires Plague Inc. ${target.version} for arm64"
+internal fun plagueInc(targets: List<AppTarget> = gameTargets) =
+    Compatibility(PACKAGE, "Plague Inc.", apkFileType = ApkFileType.APK, targets = targets)
+
+internal fun checkTarget(packageName: String, version: String, code: Long, targets: List<AppTarget> = gameTargets) {
+    require(packageName == PACKAGE && targets.any { it.version == version && it.supports(version, code) }) {
+        "Expected Plague Inc. for arm64: ${targets.map { it.version }.joinToString()}"
     }
 }
 

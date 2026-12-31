@@ -1,6 +1,15 @@
 """Descriptors used by the dependency builder, game edits and final checks."""
 
 GAME = "Lcom/miniclip/plagueinc/"
+SUPPORT = "Lcom/ndemiccreations/supportnexus/"
+HELP_DESK = SUPPORT + "HelpDeskActivity;"
+HOST = (GAME, SUPPORT)
+# SupportNexus records call these desugared helpers from the input DEX.
+HELPERS = {
+    "Lcom/android/tools/r8/RecordTag;",
+    "Lkotlin/UByte$$ExternalSyntheticBackport0;",
+}
+
 NAV = GAME + "menu/NavigationHandler;"
 MAIN = GAME + "MainActivity;"
 AD = GAME + "AdController;"
@@ -47,7 +56,11 @@ SEPARATE = (
 
 
 def is_game(t):
-    return t.startswith(GAME) and t.partition("$")[0].removesuffix(";") not in REMOVED
+    return t.startswith(HOST) and t.partition("$")[0].removesuffix(";") not in REMOVED
+
+
+def is_external(t):
+    return not t.startswith((*HOST, *SEPARATE)) and t not in HELPERS
 
 
 def pending(t):

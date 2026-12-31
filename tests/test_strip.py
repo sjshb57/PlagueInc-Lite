@@ -8,7 +8,7 @@ from unittest.mock import patch
 from lite.game.checks import verify_calls
 from lite.game.rules import main_activity, menu, rewrite
 from lite.game.smali import remove_sequence
-from lite.game.targets import AD, CRASH, GAME, MAIN, STATS
+from lite.game.targets import AD, CRASH, GAME, HELP_DESK, MAIN, STATS
 from lite.strip import combine
 
 
@@ -23,6 +23,26 @@ def method(sig, *lines):
 
 
 class RuleTest(unittest.TestCase):
+    def test_help_desk_launch(self):
+        sig = f"safedk_HelpDeskActivity_startActivity_new({HELP_DESK}Landroid/content/Intent;)V"
+        call = HELP_DESK + "->startActivity(Landroid/content/Intent;)V"
+        code = method(
+            "static " + sig,
+            "if-nez p1, :run",
+            "return-void",
+            ":run",
+            "invoke-virtual {p0, p1}, " + call,
+            "return-void",
+        ) + method(
+            "open()V",
+            "invoke-static {p0, v0}, " + HELP_DESK + "->" + sig,
+            "return-void",
+        )
+        output = rewrite(HELP_DESK, code, Counter())
+        self.assertNotIn("safedk_", output)
+        self.assertIn("if-eqz v0,", output)
+        self.assertIn("invoke-virtual {p0, v0}, " + call, output)
+
     def test_launcher_preserves_request_code_and_null_guard(self):
         t = GAME + "Demo;"
         sig = f"safedk_Demo_startActivityForResult_new({t}Landroid/content/Intent;I)V"

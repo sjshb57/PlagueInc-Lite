@@ -2,15 +2,40 @@
 
 import struct
 import zipfile
+from dataclasses import replace
+from functools import cache
 from io import BytesIO
 
 from lite.analysis.dex import Class
-from lite.inputs import MIN_API, sdk_file
+from lite.game.targets import HELP_DESK
+from lite.inputs import COMPILE_API, MIN_API, sdk_file
 
 
 def platform():
     with zipfile.ZipFile(BytesIO(sdk_file(MIN_API))) as z:
         return dict(parse(z.read(p)) for p in z.namelist() if p.endswith(".class"))
+
+
+@cache
+def back_api():
+    with zipfile.ZipFile(BytesIO(sdk_file(COMPILE_API))) as z:
+        paths = (
+            "android/app/Activity",
+            "android/window/OnBackInvokedCallback",
+            "android/window/OnBackInvokedDispatcher",
+        )
+        return dict(parse(z.read(path + ".class")) for path in paths)
+
+
+def host_platform(src, api):
+    # HelpDeskActivity registers the back callback only on API 33 and up.
+    if HELP_DESK not in src.classes:
+        return api
+    newer = back_api()
+    activity = "Landroid/app/Activity;"
+    key = ("getOnBackInvokedDispatcher", "()Landroid/window/OnBackInvokedDispatcher;")
+    methods = api[activity].methods | {key: newer[activity].methods[key]}
+    return api | newer | {activity: replace(api[activity], methods=methods)}
 
 
 def parse(b):

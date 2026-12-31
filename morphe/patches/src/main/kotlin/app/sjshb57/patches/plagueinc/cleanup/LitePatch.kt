@@ -12,9 +12,19 @@ import java.util.function.Supplier
 
 private const val MAIN = "Lcom/miniclip/plagueinc/MainActivity;"
 
+private const val ROOT = "extensions/plagueinc/"
+private val loader = object {}.javaClass.classLoader!!
+private fun payload(name: String) = requireNotNull(loader.getResourceAsStream(ROOT + name))
+
+// The bundle contains the entire game DEX for a single version.
+private val liteTargets = payload("version").bufferedReader().use { reader ->
+    val version = reader.readText().trim()
+    listOf(gameTargets.single { it.version == version })
+}
+
 private val clearGame = patch {
     execute {
-        with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong()) }
+        with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong(), liteTargets) }
         require(classDefByOrNull(MAIN) != null) { "Missing game DEX" }
         removeClasses { true }
     }
@@ -38,15 +48,12 @@ val litePatch = patch(
     description = "Installs the Lite DEX, cleans the manifest and removes native SDKs, ad assets and SDK metadata.",
     default = true,
 ) {
-    compatibleWith(plagueInc)
+    compatibleWith(plagueInc(liteTargets))
     category("Cleanup")
     dependsOn(clearGame)
     extendWithAll {
-        val loader = object {}.javaClass.classLoader!!
-        val root = "extensions/plagueinc/"
-        val names = requireNotNull(loader.getResourceAsStream(root + "dex.list"))
-            .bufferedReader().use { it.readLines() }
-        names.map { name -> Supplier { requireNotNull(loader.getResourceAsStream(root + name)) } }
+        val names = payload("dex.list").bufferedReader().use { it.readLines() }
+        names.map { name -> Supplier { payload(name) } }
     }
     execute {
         require(

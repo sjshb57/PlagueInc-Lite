@@ -10,20 +10,18 @@ from pathlib import Path
 from lite.analysis.abi import resolve
 from lite.analysis.dex import Index
 from lite.archives import dex_names, is_aar_jar, write_dex
-from lite.game.targets import GAME, SEPARATE, is_game, is_r
+from lite.game.targets import HOST, SEPARATE, is_external, is_game, is_r
 from lite.inputs import COMPILE_API, CONFIG, MIN_API, modules, sdk_file
 
 
 def keep_rules(src, api):
     roots = {
-        t
-        for t in src.targets
-        if t in src.classes and t not in api and not t.startswith((GAME, *SEPARATE))
+        t for t in src.targets if t in src.classes and t not in api and is_external(t)
     }
     for owner, member, sig, _ in src.calls:
         if is_game(owner) or owner in roots:
             declaring, _ = resolve(src.classes, owner, member, sig)
-            if declaring and not declaring.startswith((GAME, *SEPARATE)):
+            if declaring and is_external(declaring):
                 roots.add(declaring)
     # R definitions live in the APK. Do not expose their constant values to R8.
     for t in sorted(roots | {t for t in src.classes if is_r(t)}):
@@ -116,7 +114,7 @@ def build(destination, src=None, api=None):
         lib = Index().load(destination)
         if (
             not lib.classes
-            or any(t.startswith(GAME) or is_r(t) for t in lib.classes)
+            or any(t.startswith(HOST) or is_r(t) for t in lib.classes)
             or any(t.startswith(SEPARATE) for t in lib.type_ids)
         ):
             raise ValueError(

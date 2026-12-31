@@ -33,6 +33,7 @@ fun main(args: Array<String>) {
         checkLibraries(paths.filter { it.startsWith("lib/") })
         val manifest = read("AndroidManifest.xml").use { AndroidManifestBlock.load(it) }
         checkTarget(manifest.packageName, manifest.versionName, manifest.versionCode.toLong())
+        File(dir, "version").writeText(manifest.versionName)
         manifest.manifestElement.clean()
         manifest.applicationElement.removeAttributesWithId(0x010104ea) // android:extractNativeLibs
         manifest.refreshFull()

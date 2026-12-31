@@ -9,7 +9,7 @@ val removeNativeSentryPatch = patch(
     description = "Removes native crash reporting from the arm64 game library. Use with the Lite DEX.",
     default = true,
 ) {
-    compatibleWith(plagueInc)
+    compatibleWith(plagueInc())
     category("Cleanup")
     execute {
         with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong()) }

@@ -55,11 +55,11 @@ private val sdkMetadata = setOf(
     "META-INF/native-image/io.sentry/sentry/native-image.properties",
     "META-INF/com/chartboost/sdk/verification.properties",
     "META-INF/com/pangle/global/pag-sdk/verification.properties",
-    "com/applovin/shadow/okhttp3/internal/publicsuffix/publicsuffixes.gz",
 )
 
 internal fun discardFile(path: String): Boolean =
     path in rootMetadata || path in sdkMetadata ||
+        path.startsWith("com/") || path.startsWith("google/") ||
         path.startsWith("assets/ad-viewer/") || path.startsWith("assets/audience_network/") ||
         (path.startsWith("META-INF/com/applovin/mediation/") && path.endsWith("/verification.properties"))
 

@@ -255,7 +255,7 @@ def rewrite(t, text, counts):
         if t == STATS:
             check_uid(text)
         return None
-    owner = t[len(GAME) : -1]
+    owner = t.removeprefix(GAME)[:-1]
     if (
         ".implements " + CMP[:-1] + "$OnError;" in text
         and "synthetic " in text.splitlines()[0]

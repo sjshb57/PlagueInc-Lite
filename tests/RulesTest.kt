@@ -4,6 +4,7 @@ import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.checkTarget
 import app.sjshb57.patches.plagueinc.cleanup.discard
 import app.sjshb57.patches.plagueinc.cleanup.discardFile
+import app.sjshb57.patches.plagueinc.cleanup.gameTargets
 import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.sentryLibraries
 
@@ -11,6 +12,14 @@ fun main() {
     checkTarget("com.miniclip.plagueinc", "1.28.2", 183115437)
     check(runCatching { checkTarget("com.example", "1.28.2", 183115437) }.isFailure)
     check(runCatching { checkTarget("com.miniclip.plagueinc", "1.28.2", 1) }.isFailure)
+
+    val pkg = "com.miniclip.plagueinc"
+    checkTarget(pkg, "1.28.3", 185279581)
+    check(runCatching { checkTarget(pkg, "1.28.2", 185279581) }.isFailure)
+    check(runCatching { checkTarget(pkg, "1.28.3", 183115437) }.isFailure)
+    check(runCatching { checkTarget(pkg, "1.28.4", 185279581) }.isFailure)
+    val onlyNew = gameTargets.filter { it.version == "1.28.3" }
+    check(runCatching { checkTarget(pkg, "1.28.2", 183115437, onlyNew) }.isFailure)
 
     val runtime = "lib/arm64-v8a/libc++_shared.so"
     val required = listOf(GAME_LIB, runtime)
@@ -25,12 +34,18 @@ fun main() {
 
     check(discardFile("assets/ad-viewer/js/index.js"))
     check(discardFile("assets/audience_network/"))
+    check(discardFile("com/"))
+    check(discardFile("com/example/dir/file"))
+    check(discardFile("google/"))
+    check(discardFile("google/protobuf/any.proto"))
     check(discardFile("billing.properties"))
     check(discardFile("stamp-cert-sha256"))
     check(discardFile("DebugProbesKt.bin"))
     check(discardFile("androidsupportmultidexversion.txt"))
     for (name in listOf(
         "assets/ad-viewer-old/index.js", "assets/audience_network2/test", "assets/game/billing.properties",
+        "src/google/protobuf/any.proto", "assets/com/example", "META-INF/com/example",
+        "assets/google/test", "com.example/file", "google2/item", "com", "google",
         "custom.properties", "META-INF/services/example", "resources.arsc", "res/xml/billing.properties",
     )) check(!discardFile(name))
 

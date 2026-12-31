@@ -41,8 +41,8 @@ python3 -m lite preview local/game.apk --lite-mpp
 
 1. 使用新目录构建 D8 和 R8，分别执行 `verify --extended`。先检查新缺失的类、签名、资源字段、服务提供者和清单入口。锁文件中的依赖版本可能与原包不同。
 2. 按需更新 `config/`。D8 和 R8 均只编译锁定的依赖，最低 API 为 32。R8 使用 API 36 和 Apache HTTP 参考库，读取 AAR 的使用方规则，关闭重命名和优化。原包 R 类作为外部依赖保留，避免写入未链接的资源索引。
-3. 运行 `strip`。脚本只反汇编游戏和所需资源类，单线程重新组装。遇到未识别的 SafeDK 跳转、UID 传递变化、资源映射变化、JNI 声明变化或关键调用丢失时，复核报错方法和调用者。
-4. 检查 `NativePatch.kt` 的目标版本与 ABI、`LiteRules.kt` 的清单和库列表、`NativeSentry.kt` 的 ELF 结构及调用区间。确认规则仍适用后更新目标版本和 [Kotlin 测试](../tests/RulesTest.kt)，重新生成同版补丁。
+3. 运行 `strip`。脚本只反汇编游戏、所需的编译器辅助类和资源类，单线程重新组装。遇到未识别的 SafeDK 跳转、UID 传递变化、资源映射变化、JNI 声明变化或关键调用丢失时，复核报错方法和调用者。
+4. 检查 `NativePatch.kt` 的目标版本与 ABI、`LiteRules.kt` 的清单和库列表、`NativeSentry.kt` 的 ELF 结构及调用区间。确认规则仍适用后更新 `gameTargets`和 [Kotlin 测试](../tests/RulesTest.kt)，重新生成同版补丁。
 5. 对比直接组装结果与 Morphe 输出，再使用带完整资源的 APK 验证启动、存档、年龄检查及商店行为。不能跨版本复用旧 DEX 或整合补丁。
 
 ### 依赖版本来源
@@ -66,15 +66,21 @@ python3 -m lite preview local/game.apk --lite-mpp
 - 基因菜单使用原有锁定提示。解药试用在需要广告时显示不可用提示。疫情模式隐藏广告按钮并保留购买按钮，不触发奖励或广告失败后继续游戏的回调。
 - 任务提交沿用原 UID。保留供原生层查找的统计入口签名，移除发送逻辑和已识别的 Java 到原生统计调用。
 
-本地 `strip` 生成的第一个 DEX 包含游戏和资源类，后续 DEX 来自依赖库。Morphe 整合补丁先检查目标及游戏入口，再清空旧类，通过 `extendWithAll` 顺序载入本地生成的 DEX，最后清理清单、原生库和匹配的文件。独立补丁和整合补丁各自只编译需要的入口。
+1.28.3 的帮助中心位于 `com.ndemiccreations.supportnexus`，随游戏一起保留并还原 SafeDK 包装的跳转。仅当游戏代码引用且候选依赖没有提供时，才从原包带入 `RecordTag` 和 `UByte$$ExternalSyntheticBackport0`。升级时检查这些编译器生成的名称及签名。
+
+`HelpDeskActivity` 在 API 33 及以上注册返回手势。含此类的输入会额外从编译 SDK 读取两个返回手势类型和 `Activity.getOnBackInvokedDispatcher()`，第三方依赖仍按 API 32 检查。以后升级时需复核原方法的系统版本分支。
+
+`strip` 生成的第一个 DEX 包含游戏、辅助类和资源类，后续 DEX 来自依赖库。整合补丁把已核对的版本名写入 `extensions/plagueinc/version`，只声明对应的 `AppTarget`。执行时先核对包名、版本名、版本号及游戏入口，再清空旧类，通过 `extendWithAll` 载入同版 DEX。独立 Sentry 补丁不携带游戏 DEX，可用于 `gameTargets` 中的所有已验证版本。
 
 ## APK 文件清理
 
-本地打包和 Morphe 整合补丁共用 `LiteRules.kt` 的 `discardFile`。仅按完整目录前缀匹配 `assets/ad-viewer/` 和 `assets/audience_network/`，根目录文件按 `rootMetadata` 精确匹配。另外移除部分已剥离 SDK 的版本标记、广告组件验证文件及 AppLovin 自带的域名后缀表。保留授权声明、应用使用的 OkHttp 后缀表、其他目录内的同名文件及 `META-INF/services/`。单独的原生 Sentry 补丁不执行文件清理。
+本地打包和 Morphe 整合补丁共用 `LiteRules.kt` 的 `discardFile`。从 APK 根目录匹配 `com/`、`google/`、`assets/ad-viewer/` 和 `assets/audience_network/`，根目录文件按 `rootMetadata` 精确匹配。另外移除部分 SDK 版本标记和广告组件验证文件。
+
+在两个已验证版本中，`com/` 下的 AppLovin 后缀表与声明均有相同的 `okhttp3/` 副本，`google/` 下的协议定义均有相同的 `src/google/` 副本。保留这些副本、`META-INF/services/` 和其他目录下的同名文件。规则按前缀删除，升级时应复核目录内是否新增运行时文件。独立 Sentry 补丁不执行目录清理。
 
 ## 清单与原生库
 
-`LiteRules.kt` 只删除匹配的声明。从原版或已手动精简的清单开始均可。保留启动、生命周期、游戏、年龄检查及 Picasso 入口。清理广告、统计、WorkManager、Room、ProfileInstaller 等声明和未用的广告、日历、短信、拨号及浏览器服务查询。移除 Wi-Fi 状态、前台服务、唤醒锁、振动权限。默认移除 Billing 权限、商店查询、Billing 元数据和 4 个 Billing 或 Google Play Activity。购买、商店跳转或部分 Google Play 弹窗可能无法正常使用。
+`LiteRules.kt` 只删除匹配的声明。从原版或已手动精简的清单开始均可。保留启动、生命周期、游戏、帮助中心、年龄检查及 Picasso 入口。清理广告、统计、WorkManager、Room、ProfileInstaller 等声明和未用的广告、日历、短信、拨号及浏览器服务查询。移除 Wi-Fi 状态、前台服务、唤醒锁、振动权限。默认移除 Billing 权限、商店查询、Billing 元数据和 4 个 Billing 或 Google Play Activity。购买、商店跳转或部分 Google Play 弹窗可能无法正常使用。
 
 补丁根据 ELF 符号和 PLT 重定位找到主库中的 Sentry 调用，保留系统日志、互斥锁释放和内存清理。移除对 `libsentry.so` 的硬依赖和对应导入，再删除 SDK 库。只删除 `libsentry.so` 会导致原版主库加载失败。
 
