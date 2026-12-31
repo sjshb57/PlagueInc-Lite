@@ -4,7 +4,7 @@ import struct
 import xml.etree.ElementTree as ET
 import zipfile
 
-from inputs import sdk
+from lite.inputs import COMPILE_API, sdk_file
 
 
 def chunks(data):
@@ -160,10 +160,9 @@ def linked_name(src, names, owner, field):
 def audit(apk, src, report):
     with zipfile.ZipFile(apk) as z:
         names = resource_names(z.read("resources.arsc"))
-    with zipfile.ZipFile(sdk(36)) as z:
-        public = ET.fromstring(z.read("android-36/data/res/values/public-final.xml"))
-        for item in public.findall("./public[@type='attr']"):
-            names[int(item.attrib["id"], 0)] = "android:attr/" + item.attrib["name"]
+    public = ET.fromstring(sdk_file(COMPILE_API, "data/res/values/public-final.xml"))
+    for item in public.findall("./public[@type='attr']"):
+        names[int(item.attrib["id"], 0)] = "android:attr/" + item.attrib["name"]
     mismatches = []
     counts = {"ids": 0, "indices": 0, "arrays": 0}
     for _, owner, field, sig in report["resource_fields"]:

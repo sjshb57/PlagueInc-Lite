@@ -5,8 +5,9 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from inputs import sha256
-from preview import GAME, MANIFEST, assemble, check_input, write_payload
+from lite.inputs import sha256
+from lite.morphe import write_payload
+from lite.preview import GAME_LIB, MANIFEST, assemble, check_input
 
 
 class PreviewTest(unittest.TestCase):
@@ -19,7 +20,7 @@ class PreviewTest(unittest.TestCase):
             for path in (apk, dex):
                 before = path.read_bytes()
                 path.write_bytes(b"changed")
-                with self.assertRaisesRegex(ValueError, "Rerun strip_game"):
+                with self.assertRaisesRegex(ValueError, "Rerun python -m lite strip"):
                     check_input(apk, dex, report)
                 path.write_bytes(before)
 
@@ -42,7 +43,7 @@ class PreviewTest(unittest.TestCase):
             "META-INF/OLD.RSA",
             *libraries,
         ]
-        changes = {MANIFEST: b"manifest", GAME: b"patched"}
+        changes = {MANIFEST: b"manifest", GAME_LIB: b"patched"}
         with zipfile.ZipFile(source, "w") as z:
             for name in [*removed, *changes, "classes.dex"]:
                 z.writestr(name, b"old")
@@ -95,6 +96,8 @@ class PreviewTest(unittest.TestCase):
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as z:
             z.writestr("assets/data", b"unrelated")
-        with zipfile.ZipFile(buf) as z:
-            with self.assertRaisesRegex(ValueError, "Unexpected file"):
-                assemble(z, z, {}, io.BytesIO())
+        with (
+            zipfile.ZipFile(buf) as z,
+            self.assertRaisesRegex(ValueError, "Unexpected file"),
+        ):
+            assemble(z, z, {}, io.BytesIO())

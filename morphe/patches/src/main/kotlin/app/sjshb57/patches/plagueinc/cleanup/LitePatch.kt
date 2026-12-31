@@ -23,7 +23,7 @@ private fun XmlElement.clean() {
         val target = if (child.tag == "intent") child.children("action").firstOrNull() else child
         if (discard(tag, child.tag, target?.attribute("android:name").orEmpty())) {
             child.remove()
-        } else if (child.tag in setOf("queries", "application", "provider")) {
+        } else if (child.tag in manifestContainers) {
             child.clean()
         }
     }

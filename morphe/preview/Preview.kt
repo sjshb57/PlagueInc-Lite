@@ -3,6 +3,7 @@ import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
 import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.checkTarget
 import app.sjshb57.patches.plagueinc.cleanup.discard
+import app.sjshb57.patches.plagueinc.cleanup.manifestContainers
 import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlElement
@@ -15,7 +16,7 @@ private fun ResXmlElement.clean() {
         val value = target?.let { AndroidManifestBlock.getAndroidNameValue(it) }.orEmpty()
         discard(name, child.name, value)
     }
-    elements.asSequence().filter { it.name in setOf("queries", "application", "provider") }
+    elements.asSequence().filter { it.name in manifestContainers }
         .forEach { it.clean() }
 }
 

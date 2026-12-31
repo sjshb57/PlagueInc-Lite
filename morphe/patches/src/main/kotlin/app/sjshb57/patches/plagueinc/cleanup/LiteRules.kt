@@ -1,18 +1,22 @@
 package app.sjshb57.patches.plagueinc.cleanup
 
-internal val sentryLibraries = setOf(SENTRY_LIB, "lib/arm64-v8a/libsentry-android.so")
+private const val ARM64 = "lib/arm64-v8a"
+internal const val GAME_LIB = "$ARM64/libPlagueIncAndroidNative.so"
+internal val sentryLibraries = setOf("$ARM64/libsentry.so", "$ARM64/libsentry-android.so")
 
 internal val sdkLibraries = sentryLibraries + listOf(
     "apminsighta", "apminsightb", "applovin-native-crash-reporter",
     "buffer_pgl", "file_lock_pgl", "nms", "pglarmor", "tt_ugen_layout", "unitycoherencenative",
-).map { "lib/arm64-v8a/lib$it.so" }
+).map { "$ARM64/lib$it.so" }
 
 internal fun checkLibraries(paths: Collection<String>) {
     require(
         paths.filter { it.endsWith("/libPlagueIncAndroidNative.so") } == listOf(GAME_LIB) &&
-            "lib/arm64-v8a/libc++_shared.so" in paths
+            "$ARM64/libc++_shared.so" in paths
     ) { "Requires a single APK with the arm64 game library and libc++_shared.so" }
 }
+
+internal val manifestContainers = setOf("queries", "application", "provider")
 
 private val permissions = setOf(
     "com.google.android.gms.permission.AD_ID", "com.amazon.privacypass.ATTEST",

@@ -1,4 +1,4 @@
-"""Read DEX 035..040 in APK/zip. Collect cross-module ABI, without modifying input."""
+"""Read DEX 035 and 037-040 in APK/zip. Collect cross-module ABI, without modifying input."""
 
 import re
 import struct
@@ -6,56 +6,10 @@ import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
 
-GAME = "Lcom/miniclip/plagueinc/"
-REMOVED = {
-    "AdController",
-    "VideoAdController",
-    "CmpController",
-    "Analytics",
-    "CrashReporting",
-}
-SEPARATE = (
-    "Lcom/applovin/",
-    "Lcom/safedk/",
-    "Lio/sentry/",
-    "Lcom/google/android/ump/",
-    "Lcom/bytedance/",
-    "Lcom/bykv/",
-    "Lcom/pgl/",
-    "Lcom/apm/insight/",
-    "Lcom/digitalturbine/",
-    "Lcom/google/android/gms/internal/ads/",
-    "Lcom/google/android/gms/internal/consent_sdk/",
-    "Lcom/google/android/gms/ads_identifier/",
-    "Lcom/google/android/gms/measurement/",
-    "Lcom/google/android/gms/internal/measurement/",
-    "Lcom/mbridge/",
-    "Lcom/inmobi/",
-    "Lcom/unity3d/",
-    "Lcom/chartboost/",
-    "Lcom/fyber/",
-    "Lcom/vungle/",
-    "Lcom/facebook/ads/",
-    "Lcom/google/android/gms/ads/",
-    "Lcom/iab/omid/",
-    "Lcom/tiktok/",
-    "Lcom/google/firebase/analytics/",
-    "Lcom/google/firebase/crashlytics/",
-)
+from lite.archives import dex_names
+from lite.game.targets import MAIN, is_game, is_r, pending
 
-
-def is_game(t):
-    return (
-        t.startswith(GAME) and t[len(GAME) :].split("$")[0].rstrip(";") not in REMOVED
-    )
-
-
-def pending(t):
-    return t.startswith(SEPARATE) or (t.startswith(GAME) and not is_game(t))
-
-
-def is_r(t):
-    return "/R$" in t or t.endswith("/R;")
+from .instructions import instructions, styleable_arrays
 
 
 def obj(t):
@@ -92,16 +46,30 @@ class Index:
 
     def load(self, path, source=False):
         with zipfile.ZipFile(path) as z:
-            files = [n for n in z.namelist() if re.fullmatch(r"classes[0-9]*\.dex", n)]
-            if not files:
-                raise ValueError("No DEX files")
-            for n in files:
-                self.read(z.read(n), source, n)
+            names = dex_names(z)
+            try:
+                for name in names:
+                    self.read(z.read(name), source, name)
+            except (ValueError, IndexError, struct.error) as exc:
+                raise ValueError(f"{path} ({name}): {exc}") from exc
         return self
+
+    @classmethod
+    def game(cls, apk):
+        index = cls().load(apk, source=True)
+        if MAIN not in index.classes:
+            raise ValueError("Expected Plague Inc. game classes")
+        return index
 
     def read(self, b, source, filename, *, all_code=False):
         if b[:4] != b"dex\n" or b[4:7] not in (b"035", b"037", b"038", b"039", b"040"):
-            raise ValueError("Unsupported DEX version")
+            raise ValueError(f"Unsupported DEX version in {filename}")
+        if (
+            len(b) < 112
+            or b[7] != 0
+            or struct.unpack_from("<III", b, 32) != (len(b), 112, 0x12345678)
+        ):
+            raise ValueError(f"Invalid DEX header in {filename}")
 
         def u(p):
             return struct.unpack_from("<I", b, p)[0]
@@ -127,7 +95,7 @@ class Index:
 
         strings = [string(u(p)) for p in range(u(60), u(60) + 4 * u(56), 4)]
         ts = [strings[u(p)] for p in range(u(68), u(68) + 4 * u(64), 4)]
-        self.type_ids.update(obj(t) for t in ts if obj(t))
+        self.type_ids.update(t for t in map(obj, ts) if t)
 
         def typelist(p):
             return tuple(ts[h(p + 4 + i * 2)] for i in range(u(p))) if p else ()
@@ -144,7 +112,7 @@ class Index:
             (ts[h(p)], strings[u(p + 4)], protos[h(p + 2)])
             for p in range(u(92), u(92) + u(88) * 8, 8)
         ]
-        E = self.targets
+        targets = self.targets
         for p in range(u(100), u(100) + u(96) * 32, 32):
             ix, flags, pi, it, _, _, data, values = struct.unpack_from("<8I", b, p)
             name = ts[ix]
@@ -155,8 +123,8 @@ class Index:
             self.locations[name] = filename
             scan = all_code or not source or is_game(name)
             if scan:
-                E.add(item.parent)
-                E.update(item.interfaces)
+                targets.add(item.parent)
+                targets.update(item.interfaces)
             if not data:
                 continue
             counts = []
@@ -196,7 +164,7 @@ class Index:
                                 static[ordinal] if ordinal < len(static) else 0
                             )
                         if scan:
-                            E.add(obj(sig))
+                            targets.add(obj(sig))
                         continue
                     _, member, sig = methods[idx]
                     item.methods[member, sig] = access
@@ -211,7 +179,7 @@ class Index:
                         self.arrays.update(styleable_arrays(words, fields, name))
                     if not scan:
                         continue
-                    E.update(types(sig))
+                    targets.update(types(sig))
                     if not code:
                         continue
                     size = u(code + 12)
@@ -224,158 +192,29 @@ class Index:
                             for _ in range(abs(n)):
                                 k, off = leb(off)
                                 _, off = leb(off)
-                                E.add(ts[k])
+                                targets.add(ts[k])
                             if n <= 0:
                                 _, off = leb(off)
                     insns = struct.unpack_from(f"<{size}H", b, start)
-                    k = 0
-                    while k < size:
-                        word = insns[k]
-                        op = word & 255
-                        width = WIDTHS[op]
-                        if word == 0x100:
-                            width = 4 + insns[k + 1] * 2
-                        elif word == 0x200:
-                            width = 2 + insns[k + 1] * 4
-                        elif word == 0x300:
-                            width = (
-                                4
-                                + (
-                                    insns[k + 1] * (insns[k + 2] + (insns[k + 3] << 16))
-                                    + 1
-                                )
-                                // 2
-                            )
-                        elif 0x6E <= op <= 0x72 or 0x74 <= op <= 0x78:
+                    for k, op in instructions(insns):
+                        if 0x6E <= op <= 0x72 or 0x74 <= op <= 0x78:
                             target, fn, desc = methods[insns[k + 1]]
-                            E.add(obj(target))
-                            E.update(types(desc))
+                            targets.add(obj(target))
+                            targets.update(types(desc))
                             mode = op - 0x6E if op < 0x74 else op - 0x74
                             key = (target, fn, desc, mode)
                             self.calls.add(key)
                             if source:
-                                self.host_calls[name, member, sig, *key] += 1
+                                self.host_calls[(name, member, sig, *key)] += 1
                             if source and pending(target):
                                 self.pending_calls.add((name, member, sig, *key))
                         elif 0x52 <= op <= 0x6D:
                             target, fn, desc = fields[insns[k + 1]]
-                            E.add(target)
-                            E.add(obj(desc))
+                            targets.add(target)
+                            targets.add(obj(desc))
                             self.used_fields.add((target, fn, desc, op >= 0x60))
                         elif op in {0x1C, 0x1F, 0x20, 0x22, 0x23, 0x24, 0x25}:
-                            E.add(obj(ts[insns[k + 1]]))
+                            targets.add(obj(ts[insns[k + 1]]))
                         elif op in (0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF):
                             self.modes.add(op)
-                        if not width:
-                            raise ValueError(f"Unknown opcode {op:x} in {filename}")
-                        k += width
-                    if k != size:
-                        raise ValueError("Instruction length mismatch in " + name)
-        E.discard("")
-
-
-def width(op):
-    if (
-        op in (0, 1, 4, 7, 0x1D, 0x1E, 0x21, 0x27, 0x28)
-        or 0x0A <= op <= 0x12
-        or 0x7B <= op <= 0x8F
-        or 0xB0 <= op <= 0xCF
-    ):
-        return 1
-    if (
-        op
-        in (
-            2,
-            5,
-            8,
-            0x13,
-            0x15,
-            0x16,
-            0x19,
-            0x1A,
-            0x1C,
-            0x1F,
-            0x20,
-            0x22,
-            0x23,
-            0x29,
-            0xFE,
-            0xFF,
-        )
-        or 0x2D <= op <= 0x3D
-        or 0x44 <= op <= 0x6D
-        or 0x90 <= op <= 0xAF
-        or 0xD0 <= op <= 0xE2
-    ):
-        return 2
-    if (
-        op
-        in (3, 6, 9, 0x14, 0x17, 0x1B, 0x24, 0x25, 0x26, 0x2A, 0x2B, 0x2C, 0xFC, 0xFD)
-        or 0x6E <= op <= 0x72
-        or 0x74 <= op <= 0x78
-    ):
-        return 3
-    if op == 0x18:
-        return 5
-    if op in (0xFA, 0xFB):
-        return 4
-    return 0
-
-
-WIDTHS = tuple(map(width, range(256)))
-
-
-def styleable_arrays(words, fields, owner):
-    """Read straight-line R$styleable initializers. Leave unsupported forms unresolved."""
-    registers = {}
-    pending = None
-    result = {}
-    k = 0
-
-    def u32(p):
-        return words[p] | words[p + 1] << 16
-
-    while k < len(words):
-        op, reg = words[k] & 255, words[k] >> 8
-        a, b = reg & 15, reg >> 4
-        if op == 0x0E:
-            return result
-        if op == 0x12:
-            registers[a] = b if b < 8 else b - 16
-        elif op == 0x13:
-            val = words[k + 1]
-            registers[reg] = val if val < 0x8000 else val - 0x10000
-        elif op == 0x14:
-            registers[reg] = u32(k + 1)
-        elif op == 0x15:
-            registers[reg] = words[k + 1] << 16
-        elif op == 0x23:
-            registers[a] = () if registers.get(b) == 0 else None
-        elif op == 0x24:
-            packed = words[k + 2] | a << 16
-            pending = tuple(registers.get((packed >> (4 * i)) & 15) for i in range(b))
-        elif op == 0x0C:
-            registers[reg] = pending
-            pending = None
-        elif op == 0x26:
-            p = k + u32(k + 1)
-            if words[p : p + 2] != (0x300, 4):
-                return {}
-            size = u32(p + 2)
-            if p + 4 + size * 2 > len(words):
-                raise ValueError("Truncated styleable array")
-            registers[reg] = tuple(u32(p + 4 + i * 2) for i in range(size))
-        elif op == 0x69:
-            target, name, sig = fields[words[k + 1]]
-            values = registers.get(reg)
-            if (
-                target == owner
-                and sig == "[I"
-                and isinstance(values, tuple)
-                and all(isinstance(i, int) for i in values)
-            ):
-                result[owner, name] = values
-        else:
-            return {}
-        k += WIDTHS[op]
-    return {}
+        targets.discard("")

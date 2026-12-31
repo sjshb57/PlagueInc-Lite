@@ -3,12 +3,16 @@
 import hashlib
 import subprocess
 import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "config"
 CACHE = ROOT / "cache"
-LOCK = ROOT / "modules.lock"
+OUT = ROOT / "out"
+MIN_API = 32
+COMPILE_API = 36
 PLATFORMS = {
     32: (
         "platform-32_r01.zip",
@@ -58,9 +62,12 @@ def fetch(url, digest):
     return target
 
 
-def sdk(api=32):
+def sdk_file(api, name="android.jar"):
     archive, digest = PLATFORMS[api]
-    return fetch("https://dl.google.com/android/repository/" + archive, digest)
+    path = fetch("https://dl.google.com/android/repository/" + archive, digest)
+    with zipfile.ZipFile(path) as z:
+        (entry,) = (p for p in z.namelist() if p.endswith("/" + name))
+        return z.read(entry)
 
 
 def artifact(line):
@@ -85,7 +92,16 @@ def artifact(line):
     return fetch(url, digest)
 
 
-def modules(lock=LOCK):
-    lines = lock.read_text().splitlines()
+def pinned(lock, name):
+    (line,) = (
+        line
+        for line in (CONFIG / lock).read_text().splitlines()
+        if line.split(":")[1] == name
+    )
+    return artifact(line)
+
+
+def modules(lock="modules.lock"):
+    lines = (CONFIG / lock).read_text().splitlines()
     with ThreadPoolExecutor(5) as pool:
         return list(pool.map(artifact, lines))

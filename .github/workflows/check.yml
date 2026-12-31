@@ -1,14 +1,27 @@
-name: Check DEX build
+name: Check Lite
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  minimum-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - run: python -m unittest -v
+
   baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -24,5 +37,9 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: python -m unittest -v
-      - run: python build.py
-      - run: python preview.py --mpp
+      - name: Build D8 dependencies
+        run: python -m lite deps
+      - name: Compile Lite and test shared Kotlin rules
+        run: python -m tests.check_morphe
+      - name: Build standalone native patch
+        run: python -m lite native

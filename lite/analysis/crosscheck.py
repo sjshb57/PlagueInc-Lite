@@ -5,9 +5,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 from io import BytesIO
 
-from dexscan import is_game
-from inputs import modules, sdk
-from resources import audit, entry_points
+from lite.analysis.resources import audit, entry_points
+from lite.archives import is_aar_jar
+from lite.game.targets import is_game
+from lite.inputs import COMPILE_API, MIN_API, modules, sdk_file
 
 
 def class_names(jar):
@@ -51,19 +52,20 @@ def check_entries(apk, lib, inputs, declarations, report):
     )
 
 
-def jar_types(archive, suffix):
-    with zipfile.ZipFile(archive) as z:
-        member = next(p for p in z.namelist() if p.endswith("/" + suffix))
-        return class_names(BytesIO(z.read(member)))
-
-
 def extended(apk, src, lib, report):
-    platform36 = sdk(36)
-    newer = jar_types(platform36, "android.jar")
-    apache = jar_types(sdk(), "optional/org.apache.http.legacy.jar")
+    newer = class_names(BytesIO(sdk_file(COMPILE_API)))
+    apache = class_names(
+        BytesIO(sdk_file(MIN_API, "optional/org.apache.http.legacy.jar"))
+    )
     groups = collections.defaultdict(list)
     for name in report["unresolved_candidate_types"]:
-        cat = "API36" if name in newer else "legacy" if name in apache else "other"
+        cat = (
+            f"API{COMPILE_API}"
+            if name in newer
+            else "legacy"
+            if name in apache
+            else "other"
+        )
         groups[cat].append(name)
     report["platform_groups"] = dict(groups)
     report["new_external_types"] = [
@@ -80,11 +82,7 @@ def extended(apk, src, lib, report):
             continue
         with zipfile.ZipFile(path) as aar:
             for name in aar.namelist():
-                if (
-                    name == "classes.jar"
-                    or name.startswith("libs/")
-                    and name.endswith(".jar")
-                ):
+                if is_aar_jar(name):
                     inputs.update(class_names(BytesIO(aar.read(name))))
             xml = ET.fromstring(aar.read("AndroidManifest.xml"))
             pkg = xml.get("package", "")
@@ -108,7 +106,7 @@ def extended(apk, src, lib, report):
     diffs = []
     matched = 0
     missing = []
-    for status, name, f, sig in report["resource_fields"]:
+    for _, name, f, sig in report["resource_fields"]:
         if sig != "I" or not name.endswith("/R$styleable;"):
             continue
         a = raw.get((name, f))

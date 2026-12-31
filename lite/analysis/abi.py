@@ -1,14 +1,6 @@
-"""Static compatibility check for a candidate set of Android libraries."""
+"""Resolve members and compare the original game ABI with candidate libraries."""
 
-import argparse
-import json
-import zipfile
-from collections import Counter
-from pathlib import Path
-
-from dexscan import GAME, SEPARATE, Index, is_game, is_r, pending
-from inputs import CACHE, ROOT, sha256
-from platform_api import platform
+from lite.game.targets import GAME, SEPARATE, is_game, is_r, pending
 
 VIS_PUBLIC = 1
 VIS_PROTECTED = 4
@@ -153,7 +145,7 @@ def collect(src, lib, api):
         t for t in lib.targets if t not in clean and not (is_r(t) and t in src.classes)
     )
     result["sdk_residue"] = sorted(
-        t for t in lib.targets | lib.classes.keys() if t.startswith(SEPARATE)
+        t for t in lib.targets | lib.classes.keys() | lib.type_ids if pending(t)
     )
     result["unexpected_definitions"] = sorted(
         t for t in lib.classes if is_r(t) or t.startswith(GAME)
@@ -189,91 +181,3 @@ def incompatible(report, extra=None):
             or extra["entry_points"]["missing"]
         )
     )
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("apk", type=Path)
-    parser.add_argument("--candidate", type=Path, default=CACHE / "candidate.zip")
-    parser.add_argument("--out", type=Path, default=ROOT / "results")
-    parser.add_argument(
-        "--extended",
-        action="store_true",
-        help="use API 36 and locked AARs for extra checks",
-    )
-    parser.add_argument(
-        "--strict",
-        action="store_true",
-        help="also fail on unresolved types, pending SDK or component work and unsupported opcodes",
-    )
-    args = parser.parse_args()
-    src = Index().load(args.apk, True)
-    if GAME + "MainActivity;" not in src.classes:
-        parser.error("Expected Plague Inc. game classes")
-    lib = Index().load(args.candidate)
-    api = platform()
-    report = collect(src, lib, api)
-    summary = {}
-    for key in ABI_KEYS:
-        summary[key] = dict(Counter(i[0] for i in report[key]))
-    for k in [
-        "remaining_sdk_edges",
-        "pending_calls",
-        "unexpected_game_refs",
-        "unresolved_candidate_types",
-        "sdk_residue",
-        "unexpected_definitions",
-        "unresolved_members",
-    ]:
-        summary[k] = len(report[k])
-    with zipfile.ZipFile(args.candidate) as z:
-        dex_bytes = sum(
-            i.file_size
-            for i in z.infolist()
-            if i.filename.endswith(".dex") and "/" not in i.filename
-        )
-    summary.update(
-        game_classes=sum(is_game(x) for x in src.classes),
-        candidate_classes=len(lib.classes),
-        source_classes=len(src.classes),
-        source_extended_opcodes=sorted(src.modes),
-        candidate_extended_opcodes=sorted(lib.modes),
-        resource_owners=len({v[1] for v in report["resource_fields"]}),
-        candidate_uncompressed_dex_bytes=dex_bytes,
-    )
-    if args.extended:
-        from crosscheck import extended
-
-        extra = extended(args.apk, src, lib, report)
-    for key, path in [
-        ("source", args.apk),
-        ("candidate", args.candidate),
-        ("lock", ROOT / "modules.lock"),
-        ("classpath", ROOT / "classpath.lock"),
-    ]:
-        summary[key + "_sha256"] = sha256(path)
-    if args.extended:
-        summary["extended"] = extra
-    args.out.mkdir(exist_ok=True, parents=True)
-    for k, data in [("summary", summary), ("details", report)]:
-        (args.out / (k + ".json")).write_text(
-            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
-        )
-    print(json.dumps(summary, indent=2))
-    if incompatible(report, summary.get("extended")) or not summary["game_classes"]:
-        return 1
-    if args.strict and (
-        report["unresolved_candidate_types"]
-        or report["unresolved_members"]
-        or src.modes
-        or lib.modes
-        or report["remaining_sdk_edges"]
-        or report.get("pending_manifest")
-        or report.get("absent_aar_components")
-    ):
-        return 2
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

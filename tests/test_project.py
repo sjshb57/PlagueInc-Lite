@@ -4,11 +4,13 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from build import keep_rules
-from dexscan import GAME, Class, Index, is_game, styleable_arrays
-from inputs import ROOT, fetch
-from resources import chunks, linked_name
-from verify import collect, member_status, resolve
+from lite.analysis.abi import collect, member_status, resolve
+from lite.analysis.dex import Class, Index
+from lite.analysis.instructions import styleable_arrays
+from lite.analysis.resources import chunks, linked_name
+from lite.dependencies import keep_rules
+from lite.game.targets import GAME, is_game
+from lite.inputs import CONFIG, fetch
 
 
 class AbiTest(unittest.TestCase):
@@ -139,7 +141,7 @@ class BuildTest(unittest.TestCase):
     def test_lock_inputs_are_unambiguous(self):
         names = set()
         for lock in ("modules.lock", "classpath.lock", "tools.lock", "preview.lock"):
-            for line in (ROOT / lock).read_text().splitlines():
+            for line in (CONFIG / lock).read_text().splitlines():
                 coord, digest = line.split()
                 _, name, version, ext = coord.split(":")
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
@@ -148,7 +150,10 @@ class BuildTest(unittest.TestCase):
                 names.add(key)
 
     def test_invalid_cache_is_rejected(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("inputs.CACHE", Path(tmp)):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("lite.inputs.CACHE", Path(tmp)),
+        ):
             (Path(tmp) / "dep.jar").write_bytes(b"broken")
             with self.assertRaises(ValueError):
                 fetch("https://example.invalid/dep.jar", "0" * 64)
@@ -171,7 +176,3 @@ class BuildTest(unittest.TestCase):
                 z.writestr("assets/classes.dex", b"ignored")
             with self.assertRaisesRegex(ValueError, "No DEX"):
                 Index().load(p)
-
-
-if __name__ == "__main__":
-    unittest.main()

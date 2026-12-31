@@ -1,21 +1,19 @@
 """Build a D8 baseline or an experimental, shrink-only R8 library candidate."""
 
-import argparse
 import re
 import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
 
-from dexscan import GAME, SEPARATE, Index, is_game, is_r
-from inputs import CACHE, ROOT, modules, sdk
-from platform_api import platform
-from verify import resolve
+from lite.analysis.abi import resolve
+from lite.analysis.dex import Index
+from lite.archives import dex_names, is_aar_jar, write_dex
+from lite.game.targets import GAME, SEPARATE, is_game, is_r
+from lite.inputs import COMPILE_API, CONFIG, MIN_API, modules, sdk_file
 
 
 def keep_rules(src, api):
-    if GAME + "MainActivity;" not in src.classes:
-        raise ValueError("Expected Plague Inc. game classes")
     roots = {
         t
         for t in src.targets
@@ -45,9 +43,7 @@ def unpack(artifacts, tmp, shrink):
             continue
         with zipfile.ZipFile(a) as z:
             for i, path in enumerate(sorted(z.namelist())):
-                if path == "classes.jar" or (
-                    path.startswith("libs/") and path.endswith(".jar")
-                ):
+                if is_aar_jar(path):
                     jar = tmp / f"{a.stem}-{i}.jar"
                     jar.write_bytes(z.read(path))
                     jars.append(jar)
@@ -58,15 +54,15 @@ def unpack(artifacts, tmp, shrink):
     return jars, configs
 
 
-def build(apk=None):
+def build(destination, src=None, api=None):
     artifacts = modules()
     (compiler,) = [a for a in artifacts if a.name.startswith("r8-")]
     artifacts.remove(compiler)
-    tool = "R8" if apk else "D8"
-    destination = CACHE / ("shrunk.zip" if apk else "candidate.zip")
-    with tempfile.TemporaryDirectory(dir=CACHE) as tmpdir:
+    shrink = src is not None
+    tool = "R8" if shrink else "D8"
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmpdir:
         tmp = Path(tmpdir)
-        jars, configs = unpack(artifacts, tmp, bool(apk))
+        jars, configs = unpack(artifacts, tmp, shrink)
         output = tmp / "compiled.zip"
         cmd = [
             "java",
@@ -75,60 +71,42 @@ def build(apk=None):
             compiler,
             "com.android.tools.r8." + tool,
             "--min-api",
-            "32",
+            str(MIN_API),
             "--release",
             "--output",
             output,
         ]
-        with zipfile.ZipFile(sdk(36 if apk else 32)) as z:
-            names = ["android.jar"]
-            if apk:
-                names.append("optional/org.apache.http.legacy.jar")
-            for name in names:
-                lib = tmp / Path(name).name
-                lib.write_bytes(
-                    z.read(next(p for p in z.namelist() if p.endswith("/" + name)))
-                )
-                cmd.extend(["--lib", lib])
-        if apk:
+        names = ["android.jar"]
+        if shrink:
+            names.append("optional/org.apache.http.legacy.jar")
+        for name in names:
+            lib = tmp / Path(name).name
+            lib.write_bytes(sdk_file(COMPILE_API if shrink else MIN_API, name))
+            cmd.extend(["--lib", lib])
+        if shrink:
             cmd.append("--no-data-resources")
-            headers, _ = unpack(modules(ROOT / "classpath.lock"), tmp, False)
+            headers, _ = unpack(modules("classpath.lock"), tmp, False)
             for header in headers:
                 cmd.extend(["--classpath", header])
-            src = Index().load(apk, True)
             rules = tmp / "entrypoints.pro"
-            rules.write_text(
-                "\n".join(keep_rules(src, platform())) + "\n", encoding="utf8"
-            )
-            for config in [ROOT / "shrink.pro", rules, *configs]:
+            rules.write_text("\n".join(keep_rules(src, api)) + "\n", encoding="utf8")
+            for config in [CONFIG / "shrink.pro", rules, *configs]:
                 cmd.extend(["--pg-conf", config])
         print(f"Compiling {len(jars)} inputs with {tool}", flush=True)
         subprocess.run([*cmd, *jars], check=True)
-        result = tmp / destination.name
-        with zipfile.ZipFile(output) as z, zipfile.ZipFile(result, "w") as out:
-            for file in sorted(z.namelist()):
-                if re.fullmatch(r"classes[0-9]*\.dex", file):
-                    data = z.read(file)
-                    out.writestr(
-                        zipfile.ZipInfo(file), data, compress_type=zipfile.ZIP_DEFLATED
-                    )
-                    print(file, len(data))
-        lib = Index().load(result)
+        with zipfile.ZipFile(output) as z, zipfile.ZipFile(destination, "w") as out:
+            for name in dex_names(z):
+                data = z.read(name)
+                write_dex(out, name, data)
+                print(name, len(data))
+        lib = Index().load(destination)
         if (
             not lib.classes
             or any(t.startswith(GAME) or is_r(t) for t in lib.classes)
-            or any(t.startswith(SEPARATE) for t in lib.classes.keys() | lib.targets)
+            or any(t.startswith(SEPARATE) for t in lib.type_ids)
         ):
             raise ValueError(
                 "Empty output or unexpected dependency definitions or references"
             )
-        print(f"{len(lib.classes)} classes in {destination}")
-        result.replace(destination)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--shrink", type=Path, metavar="APK", help="derive R8 roots from a local APK"
-    )
-    build(parser.parse_args().shrink)
+        print(f"{len(lib.classes)} classes in {destination.name}")
+        return lib

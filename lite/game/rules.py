@@ -2,121 +2,28 @@
 
 import re
 
-from dexscan import GAME, SEPARATE, is_game
-
-METHOD = re.compile(
-    r"^\.method [^\n]*?([^\s]+\([^\n]*)\n(.*?)^\.end method", re.MULTILINE | re.DOTALL
+from .smali import (
+    METHOD,
+    application,
+    launchers,
+    ops,
+    position,
+    registers,
+    remove_sequence,
 )
-NAV = GAME + "menu/NavigationHandler;"
-MAIN = GAME + "MainActivity;"
-AD = GAME + "AdController;"
-CMP = GAME + "CmpController;"
-STATS = GAME + "Analytics;"
-ERROR = "Lcom/google/android/ump/FormError;"
-CRASH = GAME + "CrashReporting;"
-REWARD = AD + "->showRewardAd("
-TELEMETRY = (
-    GAME + "jni/AnalyticsUnified;->",
-    GAME + "jni/GameSetup;->trialPopupAnalytics(",
-    GAME + "jni/GameSetup;->bonusPopupAnalytics(",
+from .targets import (
+    AD,
+    CMP,
+    CRASH,
+    ERROR,
+    GAME,
+    NAV,
+    REWARD,
+    SEPARATE,
+    STATS,
+    TELEMETRY,
+    is_game,
 )
-LAUNCH = re.compile(
-    r"(L[^;]+;)->(startActivity(?:ForResult)?)(\(Landroid/content/Intent;I?\)V)"
-)
-
-
-def ops(body):
-    return [
-        s.strip()
-        for s in body.splitlines()
-        if s.strip() and not s.strip().startswith((".line ", "#"))
-    ]
-
-
-def registers(line):
-    return line.split("{", 1)[1].split("}", 1)[0].split(", ")
-
-
-def position(lines, token):
-    found = [i for i, s in enumerate(lines) if token in s]
-    if len(found) != 1:
-        raise ValueError(f"Ambiguous or missing instruction: {token}")
-    return found[0]
-
-
-def remove_sequence(lines, *tokens):
-    """Only remove adjacent instructions. A new branch, label or call stops the edit."""
-    i = position(lines, tokens[0])
-    if not all(
-        i + j < len(lines) and token in lines[i + j] for j, token in enumerate(tokens)
-    ):
-        raise ValueError("Changed instruction sequence at " + tokens[0])
-    del lines[i : i + len(tokens)]
-    return i
-
-
-def launchers(text):
-    targets = {}
-    for m in METHOD.finditer(text):
-        sig = m[1]
-        if not sig.startswith("safedk_") or "_onCreate_" in sig:
-            continue
-        body = ops(m[2])
-        (call,) = (
-            s
-            for s in body
-            if s.startswith("invoke-virtual ") and "->startActivity" in s
-        )
-        target = call.split("}, ", 1)[1]
-        match = LAUNCH.fullmatch(target)
-        expected = ["p0", "p1"] + (["p2"] if "ForResult" in target else [])
-        if (
-            not match
-            or registers(call) != expected
-            or not sig.endswith("(" + match[1] + match[3][1:])
-            or not any(s.startswith("if-nez p1,") for s in body)
-            or any(s.startswith(("iput", "sput", "aput", "throw")) for s in body)
-            or any(
-                "invoke-" in s and s != call and "Lcom/safedk/" not in s for s in body
-            )
-        ):
-            raise ValueError("Unknown SafeDK wrapper " + sig)
-        targets[sig] = target
-    return targets
-
-
-def application(text):
-    # Recover the original method behind the instrumented entry point.
-    inner = [
-        m
-        for m in METHOD.finditer(text)
-        if m[1].startswith("safedk_") and "_onCreate_" in m[1]
-    ]
-    if not inner:
-        return text
-    (original,) = inner
-    body = original[2]
-    if "Landroid/app/Application;->onCreate()V" not in body:
-        raise ValueError("Missing Application.onCreate")
-
-    def restore(m):
-        if m[1] == original[1]:
-            return ""
-        if m[1] != "onCreate()V":
-            return m[0]
-        if "->" + original[1] not in m[2] or any(
-            "invoke-" in s and "Lcom/safedk/" not in s and original[1] not in s
-            for s in ops(m[2])
-        ):
-            raise ValueError("Unexpected application initialization")
-        return (
-            m[0].split("\n", 1)[0]
-            + "\n"
-            + re.sub(r"(?m)^ +\.param p0,.*\n", "", body)
-            + ".end method"
-        )
-
-    return METHOD.sub(restore, text)
 
 
 def main_activity(sig, lines):
@@ -319,22 +226,33 @@ def menu(owner, sig, lines):
     navigation(lines)
 
 
+def check_uid(text):
+    """Mission uploads must still use the same unmodified UID."""
+    methods = {m[1]: ops(m[2]) for m in METHOD.finditer(text)}
+    ctor = methods["<init>(Landroid/content/Context;Ljava/lang/String;)V"]
+    getter = methods["GetUid()Ljava/lang/String;"]
+    field = STATS + "->uid:Ljava/lang/String;"
+    store = position(ctor, field)
+    load = getter[position(getter, field)]
+    if (
+        ctor[store] != "iput-object p2, p0, " + field
+        or any(
+            re.search(r"\bp2\b", line)
+            for line in ctor[:store]
+            if not line.startswith(".")
+        )
+        or not load.startswith("iget-object ")
+        or not load.endswith(", p0, " + field)
+        or [line for line in getter if not line.startswith(".")]
+        != [load, "return-object " + load.split()[1].rstrip(",")]
+    ):
+        raise ValueError("Review analytics UID handling")
+
+
 def rewrite(t, text, counts):
     if not is_game(t):
         if t == STATS:
-            # Bypass the reporting object only when its getter is still a direct UID pass-through.
-            methods = {m[1]: ops(m[2]) for m in METHOD.finditer(text)}
-            ctor = methods["<init>(Landroid/content/Context;Ljava/lang/String;)V"]
-            getter = methods["GetUid()Ljava/lang/String;"]
-            store = ctor[position(ctor, "->uid:Ljava/lang/String;")]
-            load = getter[position(getter, "->uid:Ljava/lang/String;")]
-            if (
-                not store.startswith("iput-object p2, p0, ")
-                or not load.startswith("iget-object ")
-                or getter[-1] != "return-object " + load.split()[1].rstrip(",")
-                or any(s.startswith("invoke-") for s in getter)
-            ):
-                raise ValueError("Review analytics UID handling")
+            check_uid(text)
         return None
     owner = t[len(GAME) : -1]
     if (

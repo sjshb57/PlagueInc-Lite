@@ -4,18 +4,11 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
-from dexscan import GAME
-from game_rules import (
-    AD,
-    CRASH,
-    MAIN,
-    STATS,
-    main_activity,
-    menu,
-    remove_sequence,
-    rewrite,
-)
-from strip_game import combine, verify_calls
+from lite.game.checks import verify_calls
+from lite.game.rules import main_activity, menu, rewrite
+from lite.game.smali import remove_sequence
+from lite.game.targets import AD, CRASH, GAME, MAIN, STATS
+from lite.strip import combine
 
 
 def method(sig, *lines):
@@ -58,6 +51,51 @@ class RuleTest(unittest.TestCase):
                 ),
                 Counter(),
             )
+
+    def test_rejects_changed_null_branch(self):
+        t = GAME + "Demo;"
+        sig = f"safedk_Demo_startActivity_new({t}Landroid/content/Intent;)V"
+        code = method(
+            "static " + sig,
+            "if-nez p1, :wrong",
+            "return-void",
+            ":run",
+            "invoke-virtual {p0, p1}, "
+            + t
+            + "->startActivity(Landroid/content/Intent;)V",
+            "return-void",
+        )
+        with self.assertRaisesRegex(ValueError, "Unknown SafeDK wrapper"):
+            rewrite(t, code, Counter())
+
+    def test_missing_application_entry_point(self):
+        t = GAME + "PlagueApplication;"
+        wrapped = method(
+            "static safedk_Test_onCreate_test(" + t + ")V",
+            "invoke-super {p0}, Landroid/app/Application;->onCreate()V",
+            "return-void",
+        )
+        with self.assertRaisesRegex(ValueError, "Missing application entry"):
+            rewrite(t, wrapped, Counter())
+
+    def test_uid_must_be_a_direct_pass_through(self):
+        field = STATS + "->uid:Ljava/lang/String;"
+        code = method(
+            "constructor <init>(Landroid/content/Context;Ljava/lang/String;)V",
+            "iput-object p2, p0, " + field,
+            "return-void",
+        ) + method(
+            "GetUid()Ljava/lang/String;",
+            "iget-object v0, p0, " + field,
+            "return-object v0",
+        )
+        self.assertIsNone(rewrite(STATS, code, Counter()))
+        for old, new in [
+            ("iput-object", "const/4 p2, 0x0\niput-object"),
+            ("return-object", "const/4 v0, 0x0\nreturn-object"),
+        ]:
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "UID"):
+                rewrite(STATS, code.replace(old, new), Counter())
 
     def test_app_calls_parent_without_reporting(self):
         t = GAME + "PlagueApplication;"
@@ -106,7 +144,7 @@ class RuleTest(unittest.TestCase):
         self.assertIn("return-void", result)
 
     def test_mission_reuses_input_uid(self):
-        from game_rules import CMP
+        from lite.game.targets import CMP
 
         code = [
             "new-instance v1, " + CMP,
@@ -131,7 +169,7 @@ class RuleTest(unittest.TestCase):
         ]
         sig = "onCreate(Landroid/os/Bundle;)V"
         with self.assertRaises(ValueError):
-            main_activity(sig, code[:-1] + ["const/4 v6, 0x0", code[-1]])
+            main_activity(sig, [*code[:-1], "const/4 v6, 0x0", code[-1]])
         main_activity(sig, code)
         self.assertIn("{p0, v6}", code[0])
 

@@ -1,0 +1,32 @@
+import app.sjshb57.patches.plagueinc.cleanup.GAME_LIB
+import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
+import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
+import app.sjshb57.patches.plagueinc.cleanup.checkTarget
+import app.sjshb57.patches.plagueinc.cleanup.discard
+import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
+import app.sjshb57.patches.plagueinc.cleanup.sentryLibraries
+
+fun main() {
+    checkTarget("com.miniclip.plagueinc", "1.28.2", 183115437)
+    check(runCatching { checkTarget("com.example", "1.28.2", 183115437) }.isFailure)
+    check(runCatching { checkTarget("com.miniclip.plagueinc", "1.28.2", 1) }.isFailure)
+
+    val runtime = "lib/arm64-v8a/libc++_shared.so"
+    val required = listOf(GAME_LIB, runtime)
+    checkLibraries(required)
+    check(runCatching { checkLibraries(listOf(GAME_LIB)) }.isFailure)
+    check(runCatching { checkLibraries(required + "lib/x86/libPlagueIncAndroidNative.so") }.isFailure)
+    check(runCatching { NativeSentry(ByteArray(0)) }.exceptionOrNull() is IllegalArgumentException)
+    check(sdkLibraries.containsAll(sentryLibraries))
+    check("lib/arm64-v8a/libnms.so" in sdkLibraries)
+    check(required.none { it in sdkLibraries })
+    check("assets/libnms.so" !in sdkLibraries && "lib/arm64-v8a/libfuture.so" !in sdkLibraries)
+
+    check(discard("manifest", "uses-permission", "com.android.vending.BILLING"))
+    check(discard("provider", "meta-data", "androidx.work.WorkManagerInitializer"))
+    check(discard("application", "activity", "com.chartboost.sdk.Sample"))
+    check(!discard("application", "activity", "com.miniclip.plagueinc.MainActivity"))
+    check(!discard("provider", "meta-data", "androidx.lifecycle.ProcessLifecycleInitializer"))
+    check(!discard("application", "activity", "com.example.UnknownActivity"))
+    println("Morphe target, manifest and native rules passed")
+}

@@ -1,5 +1,6 @@
 package app.sjshb57.patches.plagueinc.cleanup
 
+import app.morphe.patcher.patch.packageMetadata
 import app.morphe.patcher.patch.patch
 
 @Suppress("unused")
@@ -10,5 +11,8 @@ val removeNativeSentryPatch = patch(
 ) {
     compatibleWith(plagueInc)
     category("Cleanup")
-    execute { cleanNative(sentryLibraries) }
+    execute {
+        with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong()) }
+        cleanNative(sentryLibraries)
+    }
 }

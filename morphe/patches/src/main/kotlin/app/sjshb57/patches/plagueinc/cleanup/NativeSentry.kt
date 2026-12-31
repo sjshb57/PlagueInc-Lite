@@ -3,9 +3,6 @@ package app.sjshb57.patches.plagueinc.cleanup
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-internal const val GAME_LIB = "lib/arm64-v8a/libPlagueIncAndroidNative.so"
-internal const val SENTRY_LIB = "lib/arm64-v8a/libsentry.so"
-
 // ELF64 little-endian, Android arm64, ordinary RELA and 16-byte PLT entries.
 internal class NativeSentry(input: ByteArray) {
     private val bytes = input.copyOf()
@@ -28,8 +25,10 @@ internal class NativeSentry(input: ByteArray) {
     private val sections: Map<String, Section>
 
     init {
-        require(word(0) == 0x464c457f && word(4) and 0xffff == 0x0102 && word(16) == 0xb70003)
-        require(elf.getShort(58).toInt() == 64)
+        require(
+            bytes.size >= 64 && word(0) == 0x464c457f && word(4) and 0xffff == 0x0102 &&
+                word(16) == 0xb70003 && elf.getShort(58).toInt() == 64
+        ) { "Expected an arm64 ELF shared library" }
         val table = offset(40)
         val names = offset(table + 64 * elf.getShort(62) + 24)
         sections = (0 until elf.getShort(60)).associate {
@@ -47,7 +46,9 @@ internal class NativeSentry(input: ByteArray) {
 
     fun strip(): ByteArray {
         val dynamic = section(".dynamic").rows(16).takeWhile { offset(it) != 0 }
-        val needed = dynamic.single { offset(it) == 1 && string(strings + offset(it + 8)) == "libsentry.so" }
+        val needed = requireNotNull(dynamic.singleOrNull {
+            offset(it) == 1 && string(strings + offset(it + 8)) == "libsentry.so"
+        }) { "Expected an original game library with a libsentry.so dependency" }
         val imports = symbols.rows(24).filter { name(it).startsWith("sentry_") }
         require(imports.isNotEmpty())
         val indices = imports.map { (it - symbols.start) / 24 }.toSet()

@@ -4,14 +4,12 @@ import struct
 import zipfile
 from io import BytesIO
 
-from dexscan import Class
-from inputs import sdk
+from lite.analysis.dex import Class
+from lite.inputs import MIN_API, sdk_file
 
 
 def platform():
-    with zipfile.ZipFile(sdk()) as z:
-        jar = BytesIO(z.read("android-12/android.jar"))
-    with zipfile.ZipFile(jar) as z:
+    with zipfile.ZipFile(BytesIO(sdk_file(MIN_API))) as z:
         return dict(parse(z.read(p)) for p in z.namelist() if p.endswith(".class"))
 
 
