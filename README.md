@@ -2,7 +2,7 @@
 
 为 Android 版 Plague Inc. 构建第三方依赖 DEX，并检查现有游戏代码能否继续调用这些依赖。目标是在更新游戏时复用同一套构建和检查流程，保留原包的 `res/`、`resources.arsc`、资源类和 `assets/`。
 
-**当前处于 DEX 整合验证阶段。** 工具只读本地 APK，不执行游戏代码，不上传样本。仓库不包含游戏字节码。清单和原生 Sentry 仍需单独处理，生成的 ZIP 无法直接安装。整组或局部替换的发布方式留待后续决定。
+**当前可生成 arm64 未签名测试包。** 工具只读本地 APK，不运行游戏，不上传样本。仓库不包含游戏字节码或原生库。当前测试包使用整组 DEX 替换，最终发布方式留待实机验证后决定。
 
 ## 本地构建
 
@@ -16,6 +16,7 @@ python3 verify.py local/game.apk --extended --out results/d8
 python3 build.py --shrink local/game.apk
 python3 verify.py local/game.apk --candidate cache/shrunk.zip --extended --out results/r8
 python3 strip_game.py local/game.apk
+python3 preview.py local/game.apk
 ```
 
 - `cache/candidate.zip` 为 D8 基线。构建不需要 APK，最低 API 为 32。
@@ -32,9 +33,19 @@ python3 strip_game.py local/game.apk
 - 基因菜单使用原有锁定提示。解药试用在需要广告时显示不可用提示。疫情模式隐藏广告按钮并保留购买按钮，不触发奖励或广告失败后继续游戏的回调。
 - 任务提交沿用原 UID。保留供原生层查找的统计入口签名，移除发送逻辑和已识别的 Java 到原生统计调用。
 
-成功后，`cache/lite.zip` 的首个 DEX 包含游戏代码和原有资源映射，其余 DEX 来自候选依赖。`cache/lite.json` 记录输入输出校验值、类数、未处理的清单差异和平台依赖。运行失败时不要使用缓存中上一次生成的文件。产物含本地游戏代码，请勿提交。GitHub Actions 只运行单元测试与 D8 基线构建。
+成功后，`cache/lite.zip` 的首个 DEX 包含游戏代码和原有资源映射，其余 DEX 来自候选依赖。`cache/lite.json` 记录输入输出校验值、类数、未处理的清单差异和平台依赖。运行失败时不要使用缓存中上一次生成的文件。产物含本地游戏代码，请勿提交。GitHub Actions 只运行单元测试、D8 基线和独立原生补丁构建。
 
 更新游戏时，先重新生成对应版本的候选库并运行扩展检查，再执行剥离。脚本遇到不识别的调用结构、残留 SDK 类型、资源映射变化、JNI 声明变化或关键调用丢失会停止。优先复核报错方法及其调用者。不要将缓存中的旧 DEX 用于新版本。
+
+## 测试包与原生补丁
+
+`python3 preview.py local/game.apk` 校验源 APK 和 `cache/lite.zip` 是否与 `cache/lite.json` 一致，更新清单和主库，生成 `cache/lite-unsigned.apk`。原包已有的签名会失效并被移除。使用完整单 APK 构建时保留原有 assets。样本缺少 assets 时，须先补回同版本的完整 assets，再对齐、签名和测试。请提前备份存档，不同签名无法直接覆盖安装。
+
+- 清单按名称移除 WorkManager、Room 和 Chartboost 的失效入口，保留其他启动项。恢复 Billing 权限、商店查询、版本信息和 4 个非导出 Activity。Play Core 主题 ID 取自原资源表。未登记 DataTransport 后台组件。
+- 主库按 ELF 符号和 PLT 重定位识别日志、错误报告函数，跳过 Sentry 上报，保留系统日志、解锁和清理。移除 `DT_NEEDED`，将相关重定位标记为 `R_AARCH64_NONE`，清除对应导入名称并保留符号表索引。包内不需要 `libsentry.so`。
+- 目前支持 1.28.2 的 arm64 单 APK。缺少所需的 ELF 节、调用模式发生变化或清单仍有找不到的入口时停止。不要在不匹配的版本上复用生成的 SO。
+
+只构建 Morphe 补丁可运行 `python3 preview.py --mpp`，输出 `cache/PlagueInc-Native-Sentry.mpp`。此补丁基于 Patcher 2.9.1，只处理原生 Sentry，供已替换 Lite DEX、仍使用原始主库的包使用。补丁与本地打包复用同一份 Kotlin 实现。整合包已包含该修改，无需重复应用。源码位于 `morphe/patches/`，使用 `preview.lock` 固定编译工具版本。
 
 ## 如何看报告
 
@@ -80,4 +91,6 @@ python3 strip_game.py local/game.apk
 
 样本有部分属性索引与 AAR 的 `R.txt` 排列不同。按原包数组和链接后的属性名核对，上表所列索引均指向预期属性。读取器仅支持部分直线型数组初始化代码和 DEX 035、037–040，无法穷举反射、JNI 回调、运行时加载、资源内联和各平台分支。
 
-严格检查在当前样本上仍返回 `2`。清单保留了 WorkManager、Room 和 Chartboost 入口，部分 Billing 等组件尚未登记。Google DataTransport 及编码依赖仍在候选库内，需单独评估其调用和上报行为。主原生库仍依赖 `libsentry.so`，单独删除该文件会导致启动失败。未做整包替换、安装或真机验证，上述结果仅为静态验证。
+对输入 APK 的严格检查仍返回 `2`，其中清单差异由后续打包步骤处理。当前样本打包后移除 17 个失效入口，保留或补回的 17 个入口均能在新 DEX 中找到。主库移除 10 个 Sentry 导入，覆盖 5 个函数中的 33 处调用，560 个 JNI 导出保持不变。两千余个 res 文件及资源表内容不变。
+
+Google Billing 的日志代码仍引用 DataTransport 及编码依赖。尚未完成这部分的独立裁剪和真实网络验证。缺少完整 assets，未做真机启动、存档、购买或年龄检查验证。

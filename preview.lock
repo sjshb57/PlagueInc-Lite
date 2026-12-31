@@ -1,0 +1,7 @@
+org.jetbrains.kotlin:kotlin-build-tools-api:2.4.21:jar c5cd6a49bd072b529ae10809111c16a7aa0f92147e95d288354017fd65799461
+org.jetbrains.kotlin:kotlin-compiler-embeddable:2.4.21:jar ef19419c765e7ac8404465fa026ca8fc4dbb8a822de0fc79aa53c8dce29f1d02
+org.jetbrains.kotlin:kotlin-script-runtime:2.4.21:jar a658cf5902a1525a06c264a5e42b437e97a6679ddeef8ca641246f270cf6a013
+org.jetbrains.kotlin:kotlin-stdlib:2.4.21:jar bd8250210584cb659847dce9cda660f8e9906e5def7fbebcea93dc6dcb6a88a3
+org.jetbrains.kotlin:kotlin-reflect:1.6.10:jar 3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203
+io.github.reandroid:ARSCLib:1.4.0:jar 0cc95b160ba4c731a5cadb455f32b79f4e64b4160bc5ec3e5183ea3676b385ce
+io.github.morpheapp:morphe-patcher:2.9.1:jar 63e2584b4c5cf69e46f67493b49c65b6396e6cf0d30e21753294f379a18f5130

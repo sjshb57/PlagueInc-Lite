@@ -32,3 +32,4 @@ upload/
 local/
 out/
 AndroidManifest.xml
+*.mpp

@@ -25,3 +25,4 @@ jobs:
           java-version: '21'
       - run: python -m unittest -v
       - run: python build.py
+      - run: python preview.py --mpp
