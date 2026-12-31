@@ -1,4 +1,4 @@
-"""Build a D8 baseline or an experimental, shrink-only R8 library candidate."""
+"""Compile the D8 baseline or shrink dependencies with R8."""
 
 import re
 import subprocess
@@ -23,7 +23,6 @@ def keep_rules(src, api):
             declaring, _ = resolve(src.classes, owner, member, sig)
             if declaring and is_external(declaring):
                 roots.add(declaring)
-    # R definitions live in the APK. Do not expose their constant values to R8.
     for t in sorted(roots | {t for t in src.classes if is_r(t)}):
         name = t[1:-1].replace("/", ".")
         if not re.fullmatch(r"[a-zA-Z_$][\w$]*(?:\.[\w$]+)*", name):
@@ -35,8 +34,7 @@ def keep_rules(src, api):
 
 
 def write_jar(jar, data, shrink):
-    # Billing references CCTDestination. Only the backend discovered via the removed
-    # manifest service can be dropped before R8 follows its dependencies.
+    # Billing still uses CCTDestination after the backend service is removed.
     if not shrink or not jar.name.startswith("transport-backend-cct-"):
         jar.write_bytes(data)
         return

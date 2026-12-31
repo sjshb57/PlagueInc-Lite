@@ -7,7 +7,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from . import dependencies, preview, strip
+from . import __version__, dependencies, preview, strip
 from .analysis.dex import Index
 from .analysis.platform import platform
 from .inputs import OUT
@@ -16,6 +16,9 @@ from .verify import verify
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="python -m lite", description=__doc__)
+    parser.add_argument(
+        "--version", action="version", version=f"PlagueInc-Lite {__version__}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     for name, description in {
         "build": "Build R8 dependencies, strip the game and assemble an unsigned APK",
@@ -94,8 +97,6 @@ def run(args, stage):
 
 
 def execute(args):
-    # Keep partial builds away from previous results. Verification reports are
-    # useful even when the candidate fails its compatibility checks.
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out) as folder:
         stage = Path(folder)

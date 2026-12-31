@@ -4,22 +4,17 @@ import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.checkTarget
 import app.sjshb57.patches.plagueinc.cleanup.discard
 import app.sjshb57.patches.plagueinc.cleanup.discardFile
-import app.sjshb57.patches.plagueinc.cleanup.gameTargets
 import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.sentryLibraries
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 fun main() {
-    checkTarget("com.miniclip.plagueinc", "1.28.2", 183115437)
-    check(runCatching { checkTarget("com.example", "1.28.2", 183115437) }.isFailure)
-    check(runCatching { checkTarget("com.miniclip.plagueinc", "1.28.2", 1) }.isFailure)
-
     val pkg = "com.miniclip.plagueinc"
     checkTarget(pkg, "1.28.3", 185279581)
-    check(runCatching { checkTarget(pkg, "1.28.2", 185279581) }.isFailure)
-    check(runCatching { checkTarget(pkg, "1.28.3", 183115437) }.isFailure)
+    check(runCatching { checkTarget("com.example", "1.28.3", 185279581) }.isFailure)
+    check(runCatching { checkTarget(pkg, "1.28.3", 1) }.isFailure)
     check(runCatching { checkTarget(pkg, "1.28.4", 185279581) }.isFailure)
-    val onlyNew = gameTargets.filter { it.version == "1.28.3" }
-    check(runCatching { checkTarget(pkg, "1.28.2", 183115437, onlyNew) }.isFailure)
 
     val runtime = "lib/arm64-v8a/libc++_shared.so"
     val required = listOf(GAME_LIB, runtime)
@@ -27,6 +22,10 @@ fun main() {
     check(runCatching { checkLibraries(listOf(GAME_LIB)) }.isFailure)
     check(runCatching { checkLibraries(required + "lib/x86/libPlagueIncAndroidNative.so") }.isFailure)
     check(runCatching { NativeSentry(ByteArray(0)) }.exceptionOrNull() is IllegalArgumentException)
+    val truncated = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
+        .putInt(0, 0x464c457f).putInt(4, 0x0102).putInt(16, 0xb70003)
+        .putLong(40, 64).putShort(58, 64).putShort(60, 2).putShort(62, 1)
+    check(runCatching { NativeSentry(truncated.array()) }.exceptionOrNull() is IllegalArgumentException)
     check(sdkLibraries.containsAll(sentryLibraries))
     check("lib/arm64-v8a/libnms.so" in sdkLibraries)
     check(required.none { it in sdkLibraries })
@@ -66,6 +65,7 @@ fun main() {
     check(discard("application", "activity", "com.chartboost.sdk.Sample"))
     check(!discard("application", "activity", "com.miniclip.plagueinc.MainActivity"))
     check(!discard("provider", "meta-data", "androidx.lifecycle.ProcessLifecycleInitializer"))
+    check(!discard("application", "activity", "com.ndemiccreations.supportnexus.HelpDeskActivity"))
     check(!discard("application", "activity", "com.example.UnknownActivity"))
     println("Morphe target, manifest and native rules passed")
 }

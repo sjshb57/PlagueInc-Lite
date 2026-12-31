@@ -5,6 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from lite import __version__
 from lite.inputs import sha256
 from lite.morphe import write_payload
 from lite.preview import GAME_LIB, MANIFEST, assemble, check_input
@@ -17,6 +18,9 @@ class PreviewTest(unittest.TestCase):
             apk.write_bytes(b"game")
             dex.write_bytes(b"dex")
             report = {"source_sha256": sha256(apk), "output_sha256": sha256(dex)}
+            with self.assertRaisesRegex(ValueError, "Lite version"):
+                check_input(apk, dex, report)
+            report["lite_version"] = __version__
             for path in (apk, dex):
                 before = path.read_bytes()
                 path.write_bytes(b"changed")

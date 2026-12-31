@@ -133,8 +133,9 @@ class ResourceTest(unittest.TestCase):
             self.assertEqual(linked_name(src, names, *key), ("android:attr/text", want))
 
     def test_invalid_chunk_size(self):
-        with self.assertRaises(ValueError):
-            list(chunks(bytes(8)))
+        for data in (b"", bytes(8), b"\x03\x00\x08\x00\x09\0\0\0\0"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                list(chunks(data))
 
 
 class BuildTest(unittest.TestCase):

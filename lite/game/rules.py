@@ -26,6 +26,22 @@ from .targets import (
     is_game,
 )
 
+EDIT_MARKERS = (
+    "safedk_",
+    AD,
+    CMP,
+    STATS,
+    CRASH,
+    *TELEMETRY,
+    "->ShowConsentForm()",
+    "->prepareAd(",
+    "->showTryForFreePopup()",
+    "->showRewardAd(",
+    "Lcom/applovin/",
+    "->getOutbreakAdPopupButton1()",
+    "->try_by_advert:",
+)
+
 
 def main_activity(sig, lines):
     if sig == "onCreate(Landroid/os/Bundle;)V":
@@ -170,7 +186,7 @@ def menu(owner, sig, lines):
         ].startswith(":"):
             raise ValueError("Unexpected debugger callback")
         del lines[start : end + 1]
-    # Outbreak can continue even from its failure callback. Remove that entire button path.
+    # The failure callback can also start an outbreak.
     if owner == "menu/LoadoutMenu$ThreeButton":
         if any("->getOutbreakAdPopupButton1()" in s for s in lines):
             replace_button(lines, "->getOutbreakAdPopupButton1()")
@@ -250,6 +266,43 @@ def check_uid(text):
         raise ValueError("Review analytics UID handling")
 
 
+def clean_calls(t, owner, lines, wrappers, counts):
+    result = []
+    for line in lines:
+        if line.startswith("invoke-static "):
+            dest = line.split("}, ", 1)[1]
+            if dest.startswith((CRASH + "->", *TELEMETRY)):
+                if not dest.endswith(")V"):
+                    raise ValueError("Expected void telemetry method")
+                counts["report_calls_removed"] += 1
+                continue
+            if dest.startswith(t + "->safedk_"):
+                target = wrappers[dest.split("->")[1]]
+                regs = registers(line)
+                label = f":lite_skip_{len(result)}"
+                result.extend(
+                    [
+                        f"if-eqz {regs[1]}, {label}",
+                        line.split("}, ")[0].replace("invoke-static", "invoke-virtual")
+                        + "}, "
+                        + target,
+                        label,
+                    ]
+                )
+                counts["launches_restored"] += 1
+                continue
+        if owner == "menu/SettingsMenu" and "->ShowConsentForm()V" in line:
+            continue
+        if owner == "menu/CureInfoMenu" and "->prepareAd(" in line:
+            continue
+        if owner == "menu/GenesMenu":
+            line = line.replace(
+                "->showRewardAd()V", "->showGenesLockedPopup()V"
+            ).replace("->showTryForFreePopup()V", "->showGenesLockedPopup()V")
+        result.append(line)
+    return result
+
+
 def rewrite(t, text, counts):
     if not is_game(t):
         if t == STATS:
@@ -294,68 +347,18 @@ def rewrite(t, text, counts):
         if owner == "menu/CureInfoMenu" and sig == "prepareAd(Landroid/view/View;)V":
             return ""
         edit = EDITS.get((owner, sig))
-        if not edit and not any(
-            word in m[0]
-            for word in (
-                "safedk_",
-                AD,
-                CMP,
-                STATS,
-                CRASH,
-                *TELEMETRY,
-                "->ShowConsentForm()",
-                "->prepareAd(",
-                "->showTryForFreePopup()",
-                "->showRewardAd(",
-                "Lcom/applovin/",
-                "->getOutbreakAdPopupButton1()",
-                "->try_by_advert:",
-            )
-        ):
+        if not edit and not any(token in m[0] for token in EDIT_MARKERS):
             return m[0]
-        lines = ops(m[2])
+        original = ops(m[2])
+        lines = original.copy()
         if edit:
             edit(lines)
         if owner == "MainActivity":
             main_activity(sig, lines)
         if owner.startswith(("menu/", "widget/")):
             menu(owner, sig, lines)
-        result = []
-        for line in lines:
-            if line.startswith("invoke-static "):
-                dest = line.split("}, ", 1)[1]
-                if dest.startswith((CRASH + "->", *TELEMETRY)):
-                    if not dest.endswith(")V"):
-                        raise ValueError("Expected void telemetry method")
-                    counts["report_calls_removed"] += 1
-                    continue
-                if dest.startswith(t + "->safedk_"):
-                    target = wrappers[dest.split("->")[1]]
-                    regs = registers(line)
-                    label = f":lite_skip_{len(result)}"
-                    result.extend(
-                        [
-                            f"if-eqz {regs[1]}, {label}",
-                            line.split("}, ")[0].replace(
-                                "invoke-static", "invoke-virtual"
-                            )
-                            + "}, "
-                            + target,
-                            label,
-                        ]
-                    )
-                    counts["launches_restored"] += 1
-                    continue
-            if owner == "menu/SettingsMenu" and "->ShowConsentForm()V" in line:
-                continue
-            if owner == "menu/CureInfoMenu" and "->prepareAd(" in line:
-                continue
-            if owner == "menu/GenesMenu":
-                line = line.replace(
-                    "->showRewardAd()V", "->showGenesLockedPopup()V"
-                ).replace("->showTryForFreePopup()V", "->showGenesLockedPopup()V")
-            result.append(line)
-        if edit and result == ops(m[2]):
+        result = clean_calls(t, owner, lines, wrappers, counts)
+        if result == original:
             return m[0]
         return (
             m[0].split("\n", 1)[0]

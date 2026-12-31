@@ -12,9 +12,9 @@ LAUNCH = re.compile(
 
 def ops(body):
     return [
-        s.strip()
-        for s in body.splitlines()
-        if s.strip() and not s.strip().startswith((".line ", "#"))
+        line
+        for line in map(str.strip, body.splitlines())
+        if line and not line.startswith((".line ", "#"))
     ]
 
 
@@ -80,7 +80,6 @@ def launchers(text):
 
 
 def application(text):
-    # Recover the original method behind the instrumented entry point.
     inner = [
         m
         for m in METHOD.finditer(text)

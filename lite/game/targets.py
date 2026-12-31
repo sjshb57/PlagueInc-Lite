@@ -60,7 +60,7 @@ def is_game(t):
 
 
 def is_external(t):
-    return not t.startswith((*HOST, *SEPARATE)) and t not in HELPERS
+    return t not in HELPERS and not t.startswith(HOST) and not t.startswith(SEPARATE)
 
 
 def pending(t):

@@ -10,8 +10,10 @@ internal class NativeSentry(input: ByteArray) {
     private fun word(at: Int) = elf.getInt(at)
     private fun offset(at: Int) = elf.getLong(at).also { require(it in 0..Int.MAX_VALUE) }.toInt()
     private fun string(at: Int): String {
+        require(at in bytes.indices) { "Invalid ELF string offset" }
         var end = at
-        while (bytes[end].toInt() != 0) end++
+        while (end < bytes.size && bytes[end].toInt() != 0) end++
+        require(end < bytes.size) { "Unterminated ELF string" }
         return String(bytes, at, end - at, Charsets.UTF_8)
     }
 
@@ -30,22 +32,31 @@ internal class NativeSentry(input: ByteArray) {
                 word(16) == 0xb70003 && elf.getShort(58).toInt() == 64
         ) { "Expected an arm64 ELF shared library" }
         val table = offset(40)
-        val names = offset(table + 64 * elf.getShort(62) + 24)
-        sections = (0 until elf.getShort(60)).associate {
+        val count = elf.getShort(60).toInt() and 0xffff
+        val nameIndex = elf.getShort(62).toInt() and 0xffff
+        require(nameIndex in 1 until count && table <= bytes.size - 64 * count) { "Invalid ELF section table" }
+        val names = offset(table + 64 * nameIndex + 24)
+        sections = (0 until count).associate {
             val at = table + 64 * it
             string(names + word(at)) to Section(offset(at + 24), offset(at + 32), offset(at + 16))
         }
         require(sections.keys.none { it.startsWith(".android.rel") || it == ".hash" })
     }
 
-    private fun section(name: String) = sections.getValue(name)
+    private fun section(name: String): Section {
+        val section = requireNotNull(sections[name]) { "Missing ELF section: $name" }
+        require(section.size <= bytes.size - section.start) { "Truncated ELF section: $name" }
+        return section
+    }
     private val strings = section(".dynstr").start
     private val symbols = section(".dynsym")
     private fun symbol(index: Int) = symbols.start + 24 * index
     private fun name(row: Int) = string(strings + word(row))
 
     fun strip(): ByteArray {
-        val dynamic = section(".dynamic").rows(16).takeWhile { offset(it) != 0 }
+        val entries = section(".dynamic").rows(16)
+        val dynamic = entries.takeWhile { offset(it) != 0 }
+        require(dynamic.isNotEmpty() && dynamic.last() < entries.last) { "Unterminated dynamic table" }
         val needed = requireNotNull(dynamic.singleOrNull {
             offset(it) == 1 && string(strings + offset(it + 8)) == "libsentry.so"
         }) { "Expected an original game library with a libsentry.so dependency" }

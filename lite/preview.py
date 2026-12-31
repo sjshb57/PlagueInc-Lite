@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from lite import __version__
 from lite.analysis.dex import Index
 from lite.analysis.resources import xml_entries
 from lite.archives import DEX, dex_names
@@ -28,10 +29,13 @@ SIGNATURE = re.compile(
 def check_input(apk, dex, report):
     if (
         not isinstance(report, dict)
+        or report.get("lite_version") != __version__
         or sha256(apk) != report.get("source_sha256")
         or sha256(dex) != report.get("output_sha256")
     ):
-        raise ValueError("APK or DEX changed. Rerun python -m lite strip on this APK")
+        raise ValueError(
+            "APK, DEX or Lite version changed. Rerun python -m lite strip on this APK"
+        )
     index = Index().load(dex)
     if any(pending(t) for t in index.type_ids):
         raise ValueError("SDK types still present")
@@ -73,7 +77,6 @@ def preserve(name, removed):
 
 
 def copy_entry(out, info, stream):
-    # Recalculate local-header padding. Never carry old signing blocks or offsets.
     dest = zipfile.ZipInfo(info.filename, info.date_time)
     dest.compress_type = info.compress_type
     dest.external_attr = info.external_attr

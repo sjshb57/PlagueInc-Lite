@@ -1,4 +1,4 @@
-"""Build and check a local DEX-only preview. Never modify or publish the input APK."""
+"""Build and verify the game and dependency DEX files."""
 
 import json
 import os
@@ -9,6 +9,7 @@ import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from lite import __version__
 from lite.analysis.abi import incompatible
 from lite.analysis.dex import Index
 from lite.archives import dex_names, write_dex
@@ -59,7 +60,7 @@ def disassemble(apk, src, wanted, tmp, cp):
 
 
 def unused_constants(src, lib):
-    # AndroidX can look up R.id fields by name. Keep those and all styleable arrays.
+    # AndroidX can look up R.id fields by name.
     used = {(t, name) for t, name, _, _ in src.used_fields | lib.used_fields}
     unused = defaultdict(set)
     for t, name in src.static_ints.keys() - used:
@@ -170,6 +171,7 @@ def build(apk, candidate, out, src, lib, api):
             )
         summary = dict(
             counts,
+            lite_version=__version__,
             source_sha256=sha256(apk),
             candidate_sha256=sha256(candidate),
             output_sha256=sha256(result),

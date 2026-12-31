@@ -6,6 +6,7 @@ from dataclasses import replace
 from lite.analysis.abi import STATIC, resolve
 from lite.analysis.platform import host_platform
 
+from .main_bar import EDITS
 from .targets import GAME, HELPERS, HOST, MAIN, TELEMETRY, is_r, pending
 
 
@@ -55,9 +56,18 @@ def verify_calls(before, after):
         raise ValueError("An activity launch was not restored at its original caller")
 
 
+def check_edits(host):
+    for owner, signature in EDITS:
+        cls = host.classes.get(GAME + owner + ";")
+        name, descriptor = signature.split("(", 1)
+        if not cls or (name, "(" + descriptor) not in cls.methods:
+            raise ValueError(f"Missing edit target: {owner}->{signature}")
+
+
 def check_host(src, host, lib, api, kept, unused):
     if kept != host.classes.keys() or not host.classes.keys().isdisjoint(lib.classes):
         raise ValueError("Missing or duplicate classes after assembly")
+    check_edits(host)
     native = native_methods(src)
     if not native or native != native_methods(host):
         raise ValueError("JNI declarations changed")

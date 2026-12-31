@@ -8,11 +8,15 @@ from lite.inputs import COMPILE_API, sdk_file
 
 
 def chunks(data):
+    if len(data) < 8:
+        raise ValueError("Truncated resource container")
     _, header, total = struct.unpack_from("<HHI", data)
     if not 8 <= header <= total <= len(data):
         raise ValueError("Bad resource container")
     p = header
     while p < total:
+        if total - p < 8:
+            raise ValueError("Truncated resource chunk")
         tag, size, length = struct.unpack_from("<HHI", data, p)
         if not 8 <= size <= length <= total - p:
             raise ValueError("Bad resource chunk")

@@ -1,4 +1,4 @@
-# Local inputs, tool cache, outputs and legacy reports
+# Local inputs, tool cache, outputs and reports
 /local/
 /upload/
 /cache/
@@ -20,6 +20,7 @@ summary.json
 *.zip
 *.dex
 *.smali
+*.mtcr
 *.class
 *.aar
 *.jar

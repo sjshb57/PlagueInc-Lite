@@ -64,8 +64,50 @@ def abstract_methods(classes, iface):
     }
 
 
+def inherited_methods(src, game, original, merged, host_api):
+    inherited = []
+    for x, m, sig, mode in sorted(src.calls):
+        if x not in game or (m, sig) in game[x].methods:
+            continue
+        before, _ = resolve(original, x, m, sig)
+        if not before or before.startswith(HOST) or before in host_api:
+            continue
+        after, flags = resolve(merged, x, m, sig)
+        status = (
+            "ok"
+            if after
+            and bool(flags & STATIC) == (mode == 3)
+            and flags & (VIS_PUBLIC | VIS_PROTECTED)
+            else "review"
+        )
+        inherited.append([status, x, m, sig, before, after])
+    return inherited
+
+
+def interface_callbacks(game, external, original, clean, merged):
+    callbacks = []
+    for x, c in sorted(game.items()):
+        if c.flags & (ABSTRACT | INTERFACE):
+            continue
+        for iface in c.interfaces:
+            if iface not in external:
+                continue
+            current = abstract_methods(clean, iface)
+            previous = abstract_methods(original, iface)
+            for m, sig in sorted(current | previous):
+                owner, actual = resolve(merged, x, m, sig)
+                declared, _ = resolve(clean, iface, m, sig)
+                ok = bool(
+                    declared
+                    and owner
+                    and actual & VIS_PUBLIC
+                    and not actual & (STATIC | ABSTRACT)
+                )
+                callbacks.append(["ok" if ok else "review", x, iface, m, sig, owner])
+    return callbacks
+
+
 def collect(src, lib, api):
-    # The original input supplies game and R classes. Check each dependency against the candidate and platform only.
     host_api = host_platform(src, api)
     original = host_api | src.classes
     clean = api | lib.classes
@@ -94,44 +136,8 @@ def collect(src, lib, api):
                 continue
             status, target = member_status(clean, x, m, sig, mode, field)
             result[name].append([status, x, m, sig, mode, target])
-    inherited = []
-    for x, m, sig, mode in sorted(src.calls):
-        if x not in game or (m, sig) in game[x].methods:
-            continue
-        before, _ = resolve(original, x, m, sig)
-        if not before or before.startswith(HOST) or before in host_api:
-            continue
-        after, flags = resolve(merged, x, m, sig)
-        status = (
-            "ok"
-            if after
-            and bool(flags & STATIC) == (mode == 3)
-            and flags & (VIS_PUBLIC | VIS_PROTECTED)
-            else "review"
-        )
-        inherited.append([status, x, m, sig, before, after])
-    result["inherited"] = inherited
-    # Direct SDK interfaces and callback implementations in concrete game classes.
-    callbacks = []
-    for x, c in sorted(game.items()):
-        if c.flags & (ABSTRACT | INTERFACE):
-            continue
-        for iface in c.interfaces:
-            if iface not in external:
-                continue
-            current = abstract_methods(clean, iface)
-            previous = abstract_methods(original, iface)
-            for m, sig in sorted(current | previous):
-                owner, actual = resolve(merged, x, m, sig)
-                declared, _ = resolve(clean, iface, m, sig)
-                ok = bool(
-                    declared
-                    and owner
-                    and actual & VIS_PUBLIC
-                    and not actual & (STATIC | ABSTRACT)
-                )
-                callbacks.append(["ok" if ok else "review", x, iface, m, sig, owner])
-    result["callbacks"] = callbacks
+    result["inherited"] = inherited_methods(src, game, original, merged, host_api)
+    result["callbacks"] = interface_callbacks(game, external, original, clean, merged)
     result["resource_fields"] = []
     for x, m, sig, st in sorted(lib.used_fields):
         if not is_r(x):

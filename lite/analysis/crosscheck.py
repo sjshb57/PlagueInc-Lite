@@ -52,7 +52,7 @@ def check_entries(apk, lib, inputs, declarations, report):
     )
 
 
-def extended(apk, src, lib, report):
+def group_platform_types(src, report):
     newer = class_names(BytesIO(sdk_file(COMPILE_API)))
     apache = class_names(
         BytesIO(sdk_file(MIN_API, "optional/org.apache.http.legacy.jar"))
@@ -73,6 +73,10 @@ def extended(apk, src, lib, report):
         for name in report["unresolved_candidate_types"]
         if name not in src.type_ids
     ]
+    return {k: len(v) for k, v in groups.items()}
+
+
+def library_metadata():
     raw = {}
     inputs, declarations = set(), set()
     for path in modules():
@@ -103,6 +107,12 @@ def extended(apk, src, lib, report):
                     raw["L" + pkg.replace(".", "/") + "/R$styleable;", n] = int(
                         value, 0
                     )
+    return raw, inputs, declarations
+
+
+def extended(apk, src, lib, report):
+    groups = group_platform_types(src, report)
+    raw, inputs, declarations = library_metadata()
     diffs = []
     matched = 0
     missing = []
@@ -122,7 +132,7 @@ def extended(apk, src, lib, report):
     return dict(
         linked=audit(apk, src, report),
         entry_points=check_entries(apk, lib, inputs, declarations, report),
-        by_platform={k: len(v) for k, v in groups.items()},
+        by_platform=groups,
         new_external_types=len(report["new_external_types"]),
         styleable_same=matched,
         styleable_reordered=len(diffs),

@@ -10,21 +10,9 @@ import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.xml.XmlElement
 import java.util.function.Supplier
 
-private const val MAIN = "Lcom/miniclip/plagueinc/MainActivity;"
-
-private const val ROOT = "extensions/plagueinc/"
-private val loader = object {}.javaClass.classLoader!!
-private fun payload(name: String) = requireNotNull(loader.getResourceAsStream(ROOT + name))
-
-// The bundle contains the entire game DEX for a single version.
-private val liteTargets = payload("version").bufferedReader().use { reader ->
-    val version = reader.readText().trim()
-    listOf(gameTargets.single { it.version == version })
-}
-
 private val clearGame = patch {
     execute {
-        with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong(), liteTargets) }
+        with(packageMetadata) { checkTarget(packageName, versionName, versionCode.toLong()) }
         require(classDefByOrNull(MAIN) != null) { "Missing game DEX" }
         removeClasses { true }
     }
@@ -48,18 +36,17 @@ val litePatch = patch(
     description = "Installs the Lite DEX, cleans the manifest and removes native SDKs, ad assets and SDK metadata.",
     default = true,
 ) {
-    compatibleWith(plagueInc(liteTargets))
+    compatibleWith(plagueInc)
     category("Cleanup")
     dependsOn(clearGame)
     extendWithAll {
+        val loader = object {}.javaClass.classLoader!!
+        fun payload(name: String) = requireNotNull(loader.getResourceAsStream("extensions/plagueinc/$name"))
         val names = payload("dex.list").bufferedReader().use { it.readLines() }
         names.map { name -> Supplier { payload(name) } }
     }
     execute {
-        require(
-            classDefByOrNull(MAIN) != null &&
-                classDefByOrNull("Landroidx/core/app/CoreComponentFactory;") != null
-        ) { "Incomplete Lite DEX" }
+        require(classDefByOrNull("Landroidx/core/app/CoreComponentFactory;") != null) { "Missing Lite dependencies" }
         resourceXml("AndroidManifest.xml").use { xml ->
             xml.root.clean()
             xml.root.children("application").single().removeAttribute("android:extractNativeLibs")

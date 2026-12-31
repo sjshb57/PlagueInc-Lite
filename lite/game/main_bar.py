@@ -1,4 +1,4 @@
-"""Apply the supplied upgrade banner and HUD edits to original or edited methods."""
+"""Edit the upgrade banner and HUD without changing the cure mode result."""
 
 import re
 
@@ -18,7 +18,6 @@ def hide_banner(lines):
 
 
 def premium_getter(lines):
-    # Only the simple local getter in the supplied comparison is supported.
     reg = lines[-1].removeprefix("return ")
     load = f"iget-boolean {reg}, p0, {GAME}PurchaseManager;->isPremium:Z"
     enabled = f"const/4 {reg}, 0x1"
@@ -27,27 +26,39 @@ def premium_getter(lines):
     lines[1] = enabled
 
 
+def clear_bar_read(lines, label, field=None):
+    opcode = "if-nez " if field else "if-ne "
+    (branch,) = (
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(opcode) and line.endswith(", " + label)
+    )
+    if field and f"{HUD}->{field}:" not in lines[branch + 1]:
+        raise ValueError("Unexpected HUD selector: " + field)
+    reg = lines[branch].removeprefix(opcode).split(", ")[-2]
+
+    # The death counter has an extra conditional before the widget selection.
+    i = branch - 1
+    while i > 0 and lines[i].startswith((":", "if-")):
+        i -= 1
+    source = lines[i]
+    if source.startswith(f"iget-boolean {reg}, ") and source.endswith(BAR_FLAG):
+        lines[i] = f"const/16 {reg}, 0x0"
+    elif source not in (f"const/16 {reg}, 0x0", f"const/4 {reg}, 0x0"):
+        raise ValueError("Unexpected showingAdsBar read")
+
+
 def update_main_bar(lines):
-    # Other reads select the text widgets and must still follow the actual state.
-    end = position(lines, HUD + "->setMainBarUI(Z)V")
-    skip = lines[end + 1]
-    for i in range(1, end):
-        if not lines[i].startswith("if-ne ") or not lines[i].endswith(", " + skip):
-            continue
-        reg = lines[i].split(", ")[1]
-        source = lines[i - 1]
-        if source.startswith(f"iget-boolean {reg}, ") and source.endswith(BAR_FLAG):
-            lines[i - 1] = f"const/16 {reg}, 0x0"
-            return
-        if source in (f"const/16 {reg}, 0x0", f"const/4 {reg}, 0x0"):
-            return
-    raise ValueError("Missing main bar layout comparison")
+    call = position(lines, HUD + "->setMainBarUI(Z)V")
+    clear_bar_read(lines, lines[call + 1])
+    for field in ("infectedText", "deadText"):
+        ad = position(lines, f"{HUD}->{field}Ads:")
+        clear_bar_read(lines, lines[ad - 1], field)
 
 
 def set_main_bar(lines):
     i = position(lines, GAME + "jni/World;->isCureModeActive()Z") + 1
     forced = "const/4 p1, 0x1"
-    # An earlier edit overwrote move-result even though the mode is still read.
     if lines[i] == forced:
         guard = next(
             j for j, line in enumerate(lines) if line.startswith("if-eqz p1, ")

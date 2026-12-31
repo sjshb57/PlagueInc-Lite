@@ -31,7 +31,9 @@ class CleanupTest(unittest.TestCase):
     def test_versions_match_by_coordinate_and_ignore_unusable_markers(self):
         apk = io.BytesIO()
         with zipfile.ZipFile(apk, "w") as z:
-            z.writestr("core-common.properties", "version=2.0.4\nclient=core-common")
+            z.writestr(
+                "core-common.properties", "version = 2.0.4\nclient = core-common"
+            )
             z.writestr("billing.properties", "version=1.0.0\nclient=other")
             z.writestr("META-INF/androidx.gridlayout_gridlayout.version", "0.1.0\n")
             z.writestr(

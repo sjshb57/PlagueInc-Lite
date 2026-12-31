@@ -5,6 +5,7 @@ import struct
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from lite.archives import dex_names
 from lite.game.targets import MAIN, is_game, is_r, pending
@@ -17,8 +18,9 @@ def obj(t):
     return t if t.startswith("L") else ""
 
 
+@lru_cache(maxsize=4096)
 def types(sig):
-    return re.findall(r"L[^;]+;", sig)
+    return tuple(re.findall(r"L[^;]+;", sig))
 
 
 @dataclass
@@ -113,6 +115,65 @@ class Index:
             for p in range(u(92), u(92) + u(88) * 8, 8)
         ]
         targets = self.targets
+
+        def read_constants(values):
+            static = []
+            n, pos = leb(values)
+            for _ in range(n):
+                tag = b[pos]
+                pos += 1
+                kind = tag & 31
+                size = (tag >> 5) + 1
+                if kind in (28, 29):
+                    raise ValueError("Composite R constant not supported")
+                if kind in (30, 31):
+                    size = 0
+                static.append(
+                    int.from_bytes(b[pos : pos + size], "little", signed=True)
+                    if kind == 4
+                    else None
+                )
+                pos += size
+            return static
+
+        def read_code(code, name, member, sig):
+            size = u(code + 12)
+            start = code + 16
+            if h(code + 6):
+                off = start + 2 * (size + size % 2) + h(code + 6) * 8
+                amount, off = leb(off)
+                for _ in range(amount):
+                    n, off = leb(off, True)
+                    for _ in range(abs(n)):
+                        k, off = leb(off)
+                        _, off = leb(off)
+                        targets.add(ts[k])
+                    if n <= 0:
+                        _, off = leb(off)
+            insns = struct.unpack_from(f"<{size}H", b, start)
+            for k, op in instructions(insns):
+                if 0x6E <= op <= 0x72 or 0x74 <= op <= 0x78:
+                    target, fn, desc = methods[insns[k + 1]]
+                    targets.add(obj(target))
+                    targets.update(types(desc))
+                    mode = op - 0x6E if op < 0x74 else op - 0x74
+                    key = (target, fn, desc, mode)
+                    self.calls.add(key)
+                    if source:
+                        site = (name, member, sig, *key)
+                        self.host_calls[site] += 1
+                        if pending(target):
+                            self.pending_calls.add(site)
+                elif 0x52 <= op <= 0x6D:
+                    target, fn, desc = fields[insns[k + 1]]
+                    targets.add(target)
+                    targets.add(obj(desc))
+                    self.used_fields.add((target, fn, desc, op >= 0x60))
+                elif op in {0x1C, 0x1F, 0x20, 0x22, 0x23, 0x24, 0x25}:
+                    targets.add(obj(ts[insns[k + 1]]))
+                elif op in (0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF):
+                    self.modes.add(op)
+
         for p in range(u(100), u(100) + u(96) * 32, 32):
             ix, flags, pi, it, _, _, data, values = struct.unpack_from("<8I", b, p)
             name = ts[ix]
@@ -131,25 +192,8 @@ class Index:
             for _ in range(4):
                 count, data = leb(data)
                 counts.append(count)
-            # R classes in this sample use static integer constants and int[] initializers.
-            static = []
-            if source and is_r(name) and values:
-                n, pos = leb(values)
-                for _ in range(n):
-                    tag = b[pos]
-                    pos += 1
-                    kind = tag & 31
-                    size = (tag >> 5) + 1
-                    if kind in (28, 29):
-                        raise ValueError("Composite R constant not supported")
-                    if kind in (30, 31):
-                        size = 0
-                    static.append(
-                        int.from_bytes(b[pos : pos + size], "little", signed=True)
-                        if kind == 4
-                        else None
-                    )
-                    pos += size
+            resource = source and is_r(name)
+            static = read_constants(values) if resource and values else ()
             for group, count in enumerate(counts):
                 idx = 0
                 for ordinal in range(count):
@@ -159,7 +203,7 @@ class Index:
                     if group < 2:
                         _, member, sig = fields[idx]
                         item.fields[member, sig] = access
-                        if source and is_r(name) and group == 0 and sig == "I":
+                        if resource and group == 0 and sig == "I":
                             self.static_ints[name, member] = (
                                 static[ordinal] if ordinal < len(static) else 0
                             )
@@ -182,39 +226,5 @@ class Index:
                     targets.update(types(sig))
                     if not code:
                         continue
-                    size = u(code + 12)
-                    start = code + 16
-                    if h(code + 6):
-                        off = start + 2 * (size + size % 2) + h(code + 6) * 8
-                        amount, off = leb(off)
-                        for _ in range(amount):
-                            n, off = leb(off, True)
-                            for _ in range(abs(n)):
-                                k, off = leb(off)
-                                _, off = leb(off)
-                                targets.add(ts[k])
-                            if n <= 0:
-                                _, off = leb(off)
-                    insns = struct.unpack_from(f"<{size}H", b, start)
-                    for k, op in instructions(insns):
-                        if 0x6E <= op <= 0x72 or 0x74 <= op <= 0x78:
-                            target, fn, desc = methods[insns[k + 1]]
-                            targets.add(obj(target))
-                            targets.update(types(desc))
-                            mode = op - 0x6E if op < 0x74 else op - 0x74
-                            key = (target, fn, desc, mode)
-                            self.calls.add(key)
-                            if source:
-                                self.host_calls[(name, member, sig, *key)] += 1
-                            if source and pending(target):
-                                self.pending_calls.add((name, member, sig, *key))
-                        elif 0x52 <= op <= 0x6D:
-                            target, fn, desc = fields[insns[k + 1]]
-                            targets.add(target)
-                            targets.add(obj(desc))
-                            self.used_fields.add((target, fn, desc, op >= 0x60))
-                        elif op in {0x1C, 0x1F, 0x20, 0x22, 0x23, 0x24, 0x25}:
-                            targets.add(obj(ts[insns[k + 1]]))
-                        elif op in (0xFA, 0xFB, 0xFC, 0xFD, 0xFE, 0xFF):
-                            self.modes.add(op)
+                    read_code(code, name, member, sig)
         targets.discard("")

@@ -9,24 +9,22 @@ import app.morphe.patcher.patch.deleteResource
 import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.resourceFile
 
-private const val PACKAGE = "com.miniclip.plagueinc"
-internal val gameTargets = listOf(
-    AppTarget("1.28.2", mapOf(SupportedAbi.ARM64_V8A to 183115437), minSdk = 32),
-    AppTarget("1.28.3", mapOf(SupportedAbi.ARM64_V8A to 185279581), minSdk = 32),
+internal const val MAIN = "Lcom/miniclip/plagueinc/MainActivity;"
+private val target = AppTarget("1.28.3", mapOf(SupportedAbi.ARM64_V8A to 185279581), minSdk = 32)
+internal val plagueInc = Compatibility(
+    "com.miniclip.plagueinc", "Plague Inc.", apkFileType = ApkFileType.APK, targets = listOf(target),
 )
 
-internal fun plagueInc(targets: List<AppTarget> = gameTargets) =
-    Compatibility(PACKAGE, "Plague Inc.", apkFileType = ApkFileType.APK, targets = targets)
-
-internal fun checkTarget(packageName: String, version: String, code: Long, targets: List<AppTarget> = gameTargets) {
-    require(packageName == PACKAGE && targets.any { it.version == version && it.supports(version, code) }) {
-        "Expected Plague Inc. for arm64: ${targets.map { it.version }.joinToString()}"
+internal fun checkTarget(packageName: String, version: String, code: Long) {
+    require(packageName == plagueInc.packageName && version == target.version && target.supports(version, code)) {
+        "Expected Plague Inc. ${target.version} for arm64"
     }
 }
 
 internal fun cleanNative(libraries: Set<String>) {
     require(
-        classDefByOrNull("Lio/sentry/Sentry;") == null &&
+        classDefByOrNull(MAIN) != null &&
+            classDefByOrNull("Lio/sentry/Sentry;") == null &&
             classDefByOrNull("Lcom/miniclip/plagueinc/CrashReporting;") == null
     ) { "Apply the Lite DEX first" }
     val entries = listApkEntries("lib/")

@@ -27,9 +27,11 @@ def dependency_versions(apk):
                 continue
             value = z.read(path).decode("utf8", "replace").strip()
             if path.endswith(".properties"):
-                props = dict(
-                    row.split("=", 1) for row in value.splitlines() if "=" in row
-                )
+                props = {}
+                for row in value.splitlines():
+                    key, sep, val = row.partition("=")
+                    if sep:
+                        props[key.strip()] = val.strip()
                 if props.get("client") != name:
                     continue
                 value = props.get("version", "")
