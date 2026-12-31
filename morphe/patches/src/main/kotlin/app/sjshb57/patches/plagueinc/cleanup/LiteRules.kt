@@ -16,6 +16,40 @@ internal fun checkLibraries(paths: Collection<String>) {
     ) { "Requires a single APK with the arm64 game library and libc++_shared.so" }
 }
 
+private val rootMetadata = setOf(
+    "DebugProbesKt.bin",
+    "age-signals.properties",
+    "androidsupportmultidexversion.txt",
+    "billing.properties",
+    "core-common.properties",
+    "firebase-encoders-json.properties",
+    "firebase-encoders-proto.properties",
+    "firebase-encoders.properties",
+    "hsdp.properties",
+    "play-services-ads-api.properties",
+    "play-services-ads-identifier.properties",
+    "play-services-ads.properties",
+    "play-services-appset.properties",
+    "play-services-base.properties",
+    "play-services-basement.properties",
+    "play-services-cronet.properties",
+    "play-services-games-v2.properties",
+    "play-services-location.properties",
+    "play-services-measurement-base.properties",
+    "play-services-measurement-sdk-api.properties",
+    "play-services-places-placereport.properties",
+    "play-services-tasks.properties",
+    "review.properties",
+    "stamp-cert-sha256",
+    "transport-api.properties",
+    "transport-backend-cct.properties",
+    "transport-runtime.properties",
+    "user-messaging-platform.properties",
+)
+
+internal fun discardFile(path: String): Boolean =
+    path in rootMetadata || path.startsWith("assets/ad-viewer/") || path.startsWith("assets/audience_network/")
+
 internal val manifestContainers = setOf("queries", "application", "provider")
 
 private val permissions = setOf(

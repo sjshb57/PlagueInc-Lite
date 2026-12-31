@@ -1,6 +1,8 @@
 package app.sjshb57.patches.plagueinc.cleanup
 
 import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.patch.deleteResource
+import app.morphe.patcher.patch.listApkEntries
 import app.morphe.patcher.patch.packageMetadata
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.removeClasses
@@ -32,7 +34,7 @@ private fun XmlElement.clean() {
 @Suppress("unused")
 val litePatch = patch(
     name = "Plague Inc. Lite",
-    description = "Installs the local Lite DEX, cleans the manifest and removes native SDK libraries.",
+    description = "Installs the Lite DEX, cleans the manifest and removes native SDKs, ad assets and SDK metadata.",
     default = true,
 ) {
     compatibleWith(plagueInc)
@@ -55,5 +57,6 @@ val litePatch = patch(
             xml.root.children("application").single().removeAttribute("android:extractNativeLibs")
         }
         cleanNative(sdkLibraries)
+        listApkEntries().filter(::discardFile).forEach { deleteResource(it) }
     }
 }

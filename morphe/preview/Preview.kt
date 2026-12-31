@@ -3,6 +3,7 @@ import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
 import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.checkTarget
 import app.sjshb57.patches.plagueinc.cleanup.discard
+import app.sjshb57.patches.plagueinc.cleanup.discardFile
 import app.sjshb57.patches.plagueinc.cleanup.manifestContainers
 import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
@@ -24,8 +25,8 @@ fun main(args: Array<String>) {
     val (source, dir) = args
     ZipFile(source).use { apk ->
         fun read(path: String) = apk.getInputStream(requireNotNull(apk.getEntry(path)) { "Missing $path" })
-        val libraries = apk.entries().asSequence().map { it.name }.filter { it.startsWith("lib/") }.toList()
-        checkLibraries(libraries)
+        val paths = apk.entries().asSequence().map { it.name }.toList()
+        checkLibraries(paths.filter { it.startsWith("lib/") })
         val manifest = read("AndroidManifest.xml").use { AndroidManifestBlock.load(it) }
         checkTarget(manifest.packageName, manifest.versionName, manifest.versionCode.toLong())
         manifest.manifestElement.clean()
@@ -34,6 +35,7 @@ fun main(args: Array<String>) {
         manifest.writeBytes(File(dir, "AndroidManifest.xml"))
         val original = read(GAME_LIB).use { it.readBytes() }
         File(dir, GAME_LIB.substringAfterLast('/')).writeBytes(NativeSentry(original).strip())
-        File(dir, "removed.txt").writeText(libraries.filter { it in sdkLibraries }.joinToString("\n"))
+        val removed = paths.filter { it in sdkLibraries || discardFile(it) }
+        File(dir, "removed.txt").writeText(removed.joinToString("\u0000"))
     }
 }

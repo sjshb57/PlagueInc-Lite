@@ -24,24 +24,41 @@ class PreviewTest(unittest.TestCase):
                     check_input(apk, dex, report)
                 path.write_bytes(before)
 
+    def test_packaged_resources_cannot_be_replaced_or_deleted(self):
+        with zipfile.ZipFile(io.BytesIO(), "w") as z:
+            z.writestr("classes.dex", b"new")
+            for name in ("res/layout/main.xml", "resources.arsc"):
+                for changes, removed in (({name: b"changed"}, ()), ({}, [name])):
+                    with self.assertRaisesRegex(ValueError, "packaged resources"):
+                        assemble(z, z, changes, io.BytesIO(), removed)
+
     def test_rebuild_unsigned(self):
         source, payload, output = io.BytesIO(), io.BytesIO(), io.BytesIO()
         kept = {
             "assets/classes.dex": b"nested",
             "assets/libnms.so": b"untouched",
+            "assets/billing.properties": b"keep",
+            "assets/ad-viewer-extra/data.js": b"keep",
+            "res/layout/main.xml": b"binary XML",
             "lib/arm64-v8a/libc++_shared.so": b"runtime",
             "res/图.png": b"res",
             "resources.arsc": b"table",
             "META-INF/services/example": b"provider",
             "lib/arm64-v8a/libother.so": b"other",
         }
-        libraries = {"lib/arm64-v8a/libsentry.so", "lib/arm64-v8a/libnms.so"}
+        cleanup = {
+            "lib/arm64-v8a/libsentry.so",
+            "lib/arm64-v8a/libnms.so",
+            "assets/ad-viewer/ad.html",
+            "assets/audience_network/js/data.js",
+            "billing.properties",
+        }
         removed = [
             "classes3.dex",
             "META-INF/MANIFEST.MF",
             "META-INF/OLD.SF",
             "META-INF/OLD.RSA",
-            *libraries,
+            *cleanup,
         ]
         changes = {MANIFEST: b"manifest", GAME_LIB: b"patched"}
         with zipfile.ZipFile(source, "w") as z:
@@ -52,7 +69,7 @@ class PreviewTest(unittest.TestCase):
         with zipfile.ZipFile(payload, "w") as z:
             z.writestr("classes.dex", b"new")
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(payload) as dex:
-            assemble(src, dex, changes, output, libraries)
+            assemble(src, dex, changes, output, cleanup)
         with zipfile.ZipFile(output) as z:
             self.assertEqual(
                 {n: z.read(n) for n in z.namelist()},

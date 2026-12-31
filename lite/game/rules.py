@@ -2,6 +2,7 @@
 
 import re
 
+from .main_bar import EDITS
 from .smali import (
     METHOD,
     application,
@@ -292,7 +293,8 @@ def rewrite(t, text, counts):
             return ""
         if owner == "menu/CureInfoMenu" and sig == "prepareAd(Landroid/view/View;)V":
             return ""
-        if not any(
+        edit = EDITS.get((owner, sig))
+        if not edit and not any(
             word in m[0]
             for word in (
                 "safedk_",
@@ -312,6 +314,8 @@ def rewrite(t, text, counts):
         ):
             return m[0]
         lines = ops(m[2])
+        if edit:
+            edit(lines)
         if owner == "MainActivity":
             main_activity(sig, lines)
         if owner.startswith(("menu/", "widget/")):
@@ -351,6 +355,8 @@ def rewrite(t, text, counts):
                     "->showRewardAd()V", "->showGenesLockedPopup()V"
                 ).replace("->showTryForFreePopup()V", "->showGenesLockedPopup()V")
             result.append(line)
+        if edit and result == ops(m[2]):
+            return m[0]
         return (
             m[0].split("\n", 1)[0]
             + "\n"

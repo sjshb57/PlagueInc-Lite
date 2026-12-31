@@ -54,8 +54,13 @@ def prepare(apk, src, tmp, classes, cp):
     print(
         f"Manifest: {len(roots)} resolved entries, {len(xml_entries(src.read(MANIFEST), True) - roots)} removed"
     )
-    removed = set((tmp / "removed.txt").read_text().splitlines())
-    print(f"Removed {len(removed)} native SDK libraries")
+    removed = set((tmp / "removed.txt").read_bytes().decode().split("\0")) - {""}
+    native_count = sum(name.startswith("lib/") for name in removed)
+    assets = sum(name.startswith("assets/") for name in removed)
+    print(
+        f"Removed {native_count} SDK libraries, {assets} ad asset entries "
+        f"and {len(removed) - native_count - assets} root files"
+    )
     return {MANIFEST: manifest, GAME_LIB: native}, removed
 
 
@@ -82,6 +87,11 @@ def copy_entry(out, info, stream):
 
 def assemble(src, dex, changes, output, removed=()):
     names = dex_names(dex, only_dex=True)
+    if any(
+        n == "resources.arsc" or n.startswith("res/")
+        for n in set(removed) | changes.keys()
+    ):
+        raise ValueError("Refusing to change packaged resources")
     with zipfile.ZipFile(output, "w") as out:
         for entry in src.infolist():
             name = entry.filename
@@ -129,10 +139,11 @@ def build(apk, source_dir, out, *, lite_mpp):
             changes, removed = prepare(apk, src, tmp, classes, cp)
             assemble(src, payload, changes, target, removed)
             if not any(
-                n.startswith("assets/") and not n.endswith("/") for n in src.namelist()
+                n.startswith("assets/") and not n.endswith("/") and n not in removed
+                for n in src.namelist()
             ):
                 print(
-                    "No assets in source. Restore the matching assets before signing and testing."
+                    "No assets left in APK. Restore the matching game assets before signing and testing."
                 )
         if lite_mpp:
             build_patch(tmp, out, compiled, jars, dex)

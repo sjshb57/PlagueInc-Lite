@@ -3,6 +3,7 @@ import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
 import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.checkTarget
 import app.sjshb57.patches.plagueinc.cleanup.discard
+import app.sjshb57.patches.plagueinc.cleanup.discardFile
 import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import app.sjshb57.patches.plagueinc.cleanup.sentryLibraries
 
@@ -21,6 +22,17 @@ fun main() {
     check("lib/arm64-v8a/libnms.so" in sdkLibraries)
     check(required.none { it in sdkLibraries })
     check("assets/libnms.so" !in sdkLibraries && "lib/arm64-v8a/libfuture.so" !in sdkLibraries)
+
+    check(discardFile("assets/ad-viewer/js/index.js"))
+    check(discardFile("assets/audience_network/"))
+    check(discardFile("billing.properties"))
+    check(discardFile("stamp-cert-sha256"))
+    check(discardFile("DebugProbesKt.bin"))
+    check(discardFile("androidsupportmultidexversion.txt"))
+    for (name in listOf(
+        "assets/ad-viewer-old/index.js", "assets/audience_network2/test", "assets/game/billing.properties",
+        "custom.properties", "META-INF/services/example", "resources.arsc", "res/xml/billing.properties",
+    )) check(!discardFile(name))
 
     check(discard("manifest", "uses-permission", "com.android.vending.BILLING"))
     check(discard("provider", "meta-data", "androidx.work.WorkManagerInitializer"))

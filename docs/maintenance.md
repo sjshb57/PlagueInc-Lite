@@ -31,7 +31,7 @@ python3 -m lite preview local/game.apk --lite-mpp
 | --- | --- |
 | [lite](../lite/) | `__main__.py` 定义子命令与执行顺序，`inputs.py` 校验下载，`archives.py` 统一 DEX 顺序 |
 | [lite/analysis](../lite/analysis/) | DEX 声明及指令、Android API、ABI、资源表、清单与 AAR 交叉检查 |
-| [lite/game](../lite/game/) | `targets.py` 定义游戏类与剥离范围，`smali.py` 处理包装方法，`rules.py` 处理具体游戏调用，`checks.py` 检查改写结果 |
+| [lite/game](../lite/game/) | `targets.py` 定义游戏类与剥离范围，`smali.py` 处理包装方法，`rules.py` 处理具体游戏调用，`main_bar.py` 处理升级横幅、本地 Premium 判断及主栏布局，`checks.py` 检查改写结果 |
 | [config](../config/) | `modules.lock` 固定依赖与 R8，`classpath.lock` 固定编译辅助库，`tools.lock` 固定 smali 工具，`preview.lock` 固定 Kotlin、ARSCLib 与 Patcher，`shrink.pro` 保存 R8 规则 |
 | [morphe/patches](../morphe/patches/src/main/kotlin/app/sjshb57/patches/plagueinc/cleanup/) | 保留 Morphe 的 Kotlin 包路径，维护目标版本、补丁入口、清单与原生规则 |
 | [morphe/preview](../morphe/preview/) | 使用 ARSCLib 在本地应用同一组规则，供 Python 组装 APK |
@@ -45,14 +45,23 @@ python3 -m lite preview local/game.apk --lite-mpp
 4. 检查 `NativePatch.kt` 的目标版本与 ABI、`LiteRules.kt` 的清单和库列表、`NativeSentry.kt` 的 ELF 结构及调用区间。确认规则仍适用后更新目标版本和 [Kotlin 测试](../tests/RulesTest.kt)，重新生成同版补丁。
 5. 对比直接组装结果与 Morphe 输出，再使用带完整资源的 APK 验证启动、存档、年龄检查及商店行为。不能跨版本复用旧 DEX 或整合补丁。
 
+### 依赖版本来源
+
+1.28.2 的 APK 根目录包含部分组件的版本标记。比对 Maven 坐标、原包 `.properties` 和官方 AAR 中的同名文件后，将 `age-signals` 对齐至 0.0.4，`play-services-base` 和 `play-services-basement` 对齐至 18.10.0，`transport-api` 对齐至 3.0.0，`transport-runtime` 和 `transport-backend-cct` 对齐至 3.1.8，`firebase-encoders-json` 对齐至 18.0.0。下载与构建仍以锁文件及 SHA-256 为准。缺少标记不影响构建，广告 SDK 的版本标记也不会引入依赖。
+
 ## 游戏修改范围
 
 - 恢复应用初始化、Activity 跳转和请求码，保留空 Intent 检查。游戏日志改用系统日志。
-- 删除广告、视频广告、同意管理、统计与崩溃上报的控制器及相关引用。移除广告专用设置入口，保留隐私政策、年龄检查和游戏购买相关代码。
+- 删除广告、视频广告、同意管理、统计与崩溃上报的控制器及相关引用。移除广告专用设置入口，保留隐私政策和年龄检查。
+- 按方法签名处理升级横幅及主栏布局。本地 `PurchaseManager.isPremium()` 返回 `true`，不改写 `DebugPremium`。仅替换主栏布局判断中的广告状态读取，保留文字控件的状态判断与解药模式查询结果。
 - 基因菜单使用原有锁定提示。解药试用在需要广告时显示不可用提示。疫情模式隐藏广告按钮并保留购买按钮，不触发奖励或广告失败后继续游戏的回调。
 - 任务提交沿用原 UID。保留供原生层查找的统计入口签名，移除发送逻辑和已识别的 Java 到原生统计调用。
 
-本地 `strip` 生成的第一个 DEX 包含游戏和资源类，后续 DEX 来自依赖库。Morphe 整合补丁先检查目标及游戏入口，再清空旧类，通过 `extendWithAll` 顺序载入本地生成的 DEX，最后清理清单和原生库。独立补丁和整合补丁各自只编译需要的入口。
+本地 `strip` 生成的第一个 DEX 包含游戏和资源类，后续 DEX 来自依赖库。Morphe 整合补丁先检查目标及游戏入口，再清空旧类，通过 `extendWithAll` 顺序载入本地生成的 DEX，最后清理清单、原生库和匹配的文件。独立补丁和整合补丁各自只编译需要的入口。
+
+## APK 文件清理
+
+本地打包和 Morphe 整合补丁共用 `LiteRules.kt` 的 `discardFile`。仅按完整目录前缀匹配 `assets/ad-viewer/` 和 `assets/audience_network/`，根目录文件按 `rootMetadata` 精确匹配。其他目录内的同名文件、未列出的版本标记及 `META-INF/services/` 均保留。单独的原生 Sentry 补丁不执行文件清理。
 
 ## 清单与原生库
 

@@ -1,6 +1,6 @@
 # PlagueInc-Lite
 
-在本地重建 Plague Inc. 的 Android 依赖，移除广告、统计和崩溃上报相关代码，保留游戏主体、资源映射、`res/`、`resources.arsc` 和 `assets/`。支持 **1.28.2（183115437）的 arm64 单 APK**。
+在本地重建 Plague Inc. 的 Android 依赖，移除广告、统计和崩溃上报相关代码，保留游戏主体、资源映射和游戏素材。支持 **1.28.2（183115437）的 arm64 单 APK**。
 
 ## 快速构建
 
@@ -10,7 +10,7 @@
 python3 -m lite build local/game.apk --lite-mpp
 ```
 
-这条命令会构建 R8 依赖，检查资源与调用关系，剥离游戏 DEX，清理清单与原生库，最后生成未签名 APK 和 Morphe 整合补丁。只需要 APK 时省略 `--lite-mpp`。首次构建从 Google Maven、Maven Central 和 Android SDK 仓库下载工具及依赖，校验 SHA-256 后放入 `cache/`。
+这条命令会构建 R8 依赖，检查资源与调用关系，剥离游戏 DEX，清理清单、原生库、广告目录和根目录元数据，最后生成未签名 APK 和 Morphe 整合补丁。只需要 APK 时省略 `--lite-mpp`。首次构建从 Google Maven、Maven Central 和 Android SDK 仓库下载工具及依赖，校验 SHA-256 后放入 `cache/`。
 
 | 输出 | 用途 |
 | --- | --- |
@@ -21,10 +21,17 @@ python3 -m lite build local/game.apk --lite-mpp
 
 APK 和整合补丁任选其一，避免重复应用。仓库不包含游戏文件。生成的 APK、Lite DEX 和整合补丁含本地游戏代码，请勿上传。
 
+## 资源处理
+
+- 保留 `res/` 下的全部文件，不重新编译其中的 XML。根目录的 `AndroidManifest.xml` 会单独修改。
+- 直接打包时原样复制 `resources.arsc`。Morphe Patcher 2.9.1 会重写资源表，实测 AAPT2 导出的资源 ID 和内容一致。
+- 只清理 `assets/ad-viewer/`、`assets/audience_network/` 和[清单列出的 28 个根目录文件](morphe/patches/src/main/kotlin/app/sjshb57/patches/plagueinc/cleanup/LiteRules.kt)。保留其他素材及未列出的 `.properties`。
+
 ## 使用限制
 
 - 缺少 `assets/` 的样本可用于构建和静态检查。运行游戏需补齐同版本的资源。更换签名前请备份存档，不同签名无法直接覆盖安装。
-- 清单默认删除 Billing 权限、商店查询和部分 Google Play 入口。购买、商店跳转与相关弹窗可能不可用。保留年龄检查、隐私政策和购买逻辑，移除广告入口不会发放广告奖励。
+- 清单默认删除 Billing 权限、商店查询和部分 Google Play 入口。购买、商店跳转与相关弹窗可能不可用。保留年龄检查和隐私政策。
+- 隐藏升级横幅，游戏主栏使用无广告布局。本地 `PurchaseManager.isPremium()` 固定返回 `true`，会影响所有调用此方法的本地判断。此修改不会生成交易记录或发放广告奖励。
 - 已替换 Lite DEX 且仍保留原版游戏主库时，可用 `python3 -m lite native` 单独生成 `out/PlagueInc-Native-Sentry.mpp`。它只处理原生 Sentry，不能与整合补丁同时应用。
 
 ## 开发与维护
