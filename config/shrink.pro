@@ -9,7 +9,6 @@
 -keep class * extends android.app.AppComponentFactory { *; }
 -keep class * implements androidx.startup.Initializer { *; }
 -keep class * extends android.view.View { public <init>(...); }
--keep class * implements com.google.android.datatransport.runtime.backends.BackendFactory { *; }
 -keep class * implements kotlinx.coroutines.internal.MainDispatcherFactory { *; }
 -keep class * implements kotlinx.coroutines.CoroutineExceptionHandler { *; }
 -keepclassmembers class * implements android.os.Parcelable {

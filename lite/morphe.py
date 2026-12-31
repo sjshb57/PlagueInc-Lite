@@ -72,7 +72,7 @@ def build_patch(tmp, out_dir, compiled, jars, payload=None):
     with zipfile.ZipFile(compiled) as src, zipfile.ZipFile(patch, "w") as out:
         out.writestr(
             zipfile.ZipInfo("META-INF/MANIFEST.MF"),
-            f"Manifest-Version: 1.0\r\nName: {stem}\r\nVersion: 0.3.0\r\n"
+            f"Manifest-Version: 1.0\r\nName: {stem}\r\nVersion: 0.4.0\r\n"
             f"Patcher-Version: {version}\r\n\r\n",
         )
         for entry in src.infolist():

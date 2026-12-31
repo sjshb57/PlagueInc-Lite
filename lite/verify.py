@@ -8,6 +8,7 @@ from lite.analysis.abi import ABI_KEYS, collect, incompatible
 from lite.analysis.crosscheck import extended
 from lite.analysis.dex import Index
 from lite.analysis.platform import platform
+from lite.analysis.versions import dependency_versions
 from lite.archives import dex_names
 from lite.game.targets import is_game
 from lite.inputs import CONFIG, sha256
@@ -15,6 +16,7 @@ from lite.inputs import CONFIG, sha256
 
 def assess(apk, src, lib, api, *, full):
     report = collect(src, lib, api)
+    report["dependency_versions"] = dependency_versions(apk)
     extra = extended(apk, src, lib, report) if full else None
     return report, extra
 
@@ -39,6 +41,7 @@ def verify(apk, candidate, out, *, full, strict):
     with zipfile.ZipFile(candidate) as z:
         dex_bytes = sum(z.getinfo(name).file_size for name in dex_names(z))
     summary.update(
+        version_differences=report["dependency_versions"]["differences"],
         game_classes=sum(is_game(x) for x in src.classes),
         candidate_classes=len(lib.classes),
         source_classes=len(src.classes),

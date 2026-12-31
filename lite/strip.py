@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import zipfile
@@ -57,7 +58,25 @@ def disassemble(apk, src, wanted, tmp, cp):
     return folder
 
 
-def patch(folder, wanted, counts):
+def unused_constants(src, lib):
+    # AndroidX can look up R.id fields by name. Keep those and all styleable arrays.
+    used = {(t, name) for t, name, _, _ in src.used_fields | lib.used_fields}
+    unused = defaultdict(set)
+    for t, name in src.static_ints.keys() - used:
+        if t.startswith(GAME + "R$") and t != GAME + "R$id;":
+            unused[t].add(name)
+    return unused
+
+
+def trim_constants(text, names):
+    return re.sub(
+        r"(?m)^\.field public static (?:final )?(\S+):I(?: = [^\n]*)?$",
+        lambda m: "" if m[1] in names else m[0],
+        text,
+    )
+
+
+def patch(folder, wanted, counts, unused):
     seen, kept = set(), set()
     for path in sorted(folder.rglob("*.smali")):
         source = path.read_text(encoding="utf8")
@@ -66,7 +85,10 @@ def patch(folder, wanted, counts):
             raise ValueError("Unexpected class " + t)
         seen.add(t)
         try:
-            output = rewrite(t, source, counts) if t.startswith(GAME) else source
+            if t in unused:
+                output = trim_constants(source, unused[t])
+            else:
+                output = rewrite(t, source, counts) if t.startswith(GAME) else source
         except (IndexError, ValueError, KeyError, StopIteration) as e:
             raise ValueError(f"Cannot safely adapt {t}: {e}") from e
         if output is None:
@@ -82,11 +104,18 @@ def patch(folder, wanted, counts):
     return kept
 
 
-def combine(candidate, dex, result):
-    with zipfile.ZipFile(candidate) as z, zipfile.ZipFile(result, "w") as out:
-        write_dex(out, "classes.dex", dex)
+def combine(candidate, dex, result, cp):
+    paths = [dex]
+    with zipfile.ZipFile(candidate) as z:
         for i, name in enumerate(dex_names(z), start=2):
-            write_dex(out, f"classes{i}.dex", z.read(name))
+            path = dex.with_name(f"classes{i}.dex")
+            path.write_bytes(z.read(name))
+            paths.append(path)
+    cleaner = Path(__file__).with_name("StripLines.java")
+    subprocess.run(["java", "-Xmx1800m", "-cp", cp, cleaner, *paths], check=True)
+    with zipfile.ZipFile(result, "w") as out:
+        for path in paths:
+            write_dex(out, path.name, path.read_bytes())
 
 
 def build(apk, candidate, out, src, lib, api):
@@ -94,6 +123,12 @@ def build(apk, candidate, out, src, lib, api):
     if incompatible(report, extra) or src.modes or lib.modes:
         raise ValueError(
             "Incompatible input. Run python -m lite verify with --extended for details"
+        )
+    versions = report["dependency_versions"]
+    print(f"Read {len(versions['detected'])} dependency versions from APK")
+    for coordinate, pair in versions["differences"].items():
+        print(
+            f"{coordinate}: APK {pair['apk']}, using verified version {pair['locked']}"
         )
     resources = {t for t in lib.targets | src.targets if is_r(t) and t in src.classes}
     wanted = {t for t in src.classes if t.startswith(GAME)} | resources
@@ -104,18 +139,20 @@ def build(apk, candidate, out, src, lib, api):
     with tempfile.TemporaryDirectory(dir=out) as d:
         tmp = Path(d)
         folder = disassemble(apk, src, wanted, tmp, cp)
-        kept = patch(folder, wanted, counts)
+        unused = unused_constants(src, lib)
+        counts["unused_resource_constants"] = sum(map(len, unused.values()))
+        kept = patch(folder, wanted, counts, unused)
         dex = tmp / "classes.dex"
         run("smali", cp, "a", "-j", "1", "--api", str(MIN_API), "-o", dex, folder)
+        combine(candidate, dex, result, cp)
         data = dex.read_bytes()
         host = Index()
         host.read(data, True, dex.name, all_code=True)
-        counts["jni_declarations"] = check_host(src, host, lib, api, kept)
+        counts["jni_declarations"] = check_host(src, host, lib, api, kept, unused)
         counts["pending_game_calls"] = len(host.pending_calls)
         counts["pending_game_types"] = sum(pending(t) for t in host.type_ids)
-        combine(candidate, data, result)
         final = Index().load(result)
-        if final.classes.keys() != kept | lib.classes.keys() or any(
+        if final.classes != host.classes | lib.classes or any(
             pending(t) for t in final.type_ids
         ):
             raise ValueError("Unexpected output types")
@@ -134,6 +171,7 @@ def build(apk, candidate, out, src, lib, api):
             source_sha256=sha256(apk),
             candidate_sha256=sha256(candidate),
             output_sha256=sha256(result),
+            dependency_versions=versions,
             reference_checks=extra["linked"],
             entry_points=extra["entry_points"],
             pending_manifest=report["pending_manifest"],

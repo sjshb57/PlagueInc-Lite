@@ -47,8 +47,21 @@ private val rootMetadata = setOf(
     "user-messaging-platform.properties",
 )
 
+private val sdkMetadata = setOf(
+    "META-INF/androidx.legacy_legacy-support-core-utils.version",
+    "META-INF/androidx.profileinstaller_profileinstaller.version",
+    "META-INF/androidx.privacysandbox.ads_ads-adservices.version",
+    "META-INF/androidx.privacysandbox.ads_ads-adservices-java.version",
+    "META-INF/native-image/io.sentry/sentry/native-image.properties",
+    "META-INF/com/chartboost/sdk/verification.properties",
+    "META-INF/com/pangle/global/pag-sdk/verification.properties",
+    "com/applovin/shadow/okhttp3/internal/publicsuffix/publicsuffixes.gz",
+)
+
 internal fun discardFile(path: String): Boolean =
-    path in rootMetadata || path.startsWith("assets/ad-viewer/") || path.startsWith("assets/audience_network/")
+    path in rootMetadata || path in sdkMetadata ||
+        path.startsWith("assets/ad-viewer/") || path.startsWith("assets/audience_network/") ||
+        (path.startsWith("META-INF/com/applovin/mediation/") && path.endsWith("/verification.properties"))
 
 internal val manifestContainers = setOf("queries", "application", "provider")
 
@@ -57,6 +70,8 @@ private val permissions = setOf(
     "com.android.vending.BILLING", "com.android.vending.CHECK_LICENSE",
     "android.permission.ACCESS_ADSERVICES_TOPICS", "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
     "android.permission.ACCESS_ADSERVICES_AD_ID",
+    "android.permission.ACCESS_WIFI_STATE", "android.permission.FOREGROUND_SERVICE",
+    "android.permission.WAKE_LOCK", "android.permission.VIBRATE",
 )
 
 private val packages = setOf(
@@ -68,7 +83,10 @@ private val packages = setOf(
     "com.koushikdutta.superuser", "com.thirdparty.superuser",
 )
 
-private val billingActions = setOf(
+private val unusedActions = setOf(
+    "com.digitalturbine.ignite.cl.IgniteRemoteService", "com.attribution.REFERRAL_PROVIDER",
+    "androidx.browser.customtabs.CustomTabsService", "android.support.customtabs.action.CustomTabsService",
+    "android.intent.action.INSERT", "android.intent.action.DIAL",
     "com.android.vending.billing.InAppBillingService.BIND",
     "com.google.android.apps.play.billingtestcompanion.BillingOverrideService.BIND",
 )
@@ -81,6 +99,7 @@ private val sdkPrefixes = listOf(
 )
 
 private val declarations = setOf(
+    "androidx.profileinstaller.ProfileInstallReceiver",
     "androidx.room.MultiInstanceInvalidationService", "android.ext.adservices",
     "com.amazon.privacypass", "applovin.sdk.key", "com.google.android.play.billingclient.version",
     "com.android.billingclient.api.ProxyBillingActivity", "com.android.billingclient.api.ProxyBillingActivityV2",
@@ -90,11 +109,13 @@ private val declarations = setOf(
     "com.android.dynamic.apk.fused.modules",
 )
 
-internal fun discard(parent: String, tag: String, name: String): Boolean = when (parent) {
+internal fun discard(parent: String, tag: String, name: String, scheme: String? = null): Boolean = when (parent) {
     "manifest" -> tag == "uses-permission" && name in permissions
-    "queries" -> (tag == "package" && name in packages) || (tag == "intent" && name in billingActions)
+    "queries" -> (tag == "package" && name in packages) ||
+        (tag == "intent" && (name in unusedActions || (name == "android.intent.action.VIEW" && scheme == "sms")))
     "application" -> name in declarations || sdkPrefixes.any(name::startsWith)
     "provider" -> tag == "meta-data" && (name == "androidx.work.WorkManagerInitializer" ||
+        name == "androidx.profileinstaller.ProfileInstallerInitializer" ||
         name == "com.unity3d.services.core.configuration.AdsSdkInitializer")
     else -> false
 }

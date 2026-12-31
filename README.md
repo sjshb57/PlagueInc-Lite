@@ -4,7 +4,7 @@
 
 ## 快速构建
 
-需要 Python 3.10+、Java 21 和 curl。在仓库根目录执行，输入文件由使用者自行提供。
+需要 Python 3.10+、JDK 21 和 curl。在仓库根目录执行，输入文件由使用者自行提供。
 
 ```sh
 python3 -m lite build local/game.apk --lite-mpp
@@ -21,15 +21,21 @@ python3 -m lite build local/game.apk --lite-mpp
 
 APK 和整合补丁任选其一，避免重复应用。仓库不包含游戏文件。生成的 APK、Lite DEX 和整合补丁含本地游戏代码，请勿上传。
 
+## 默认精简范围
+
+- 构建时读取原包的依赖版本标记，并将差异写入 `lite.json`。依赖下载使用经过验证的锁文件。具体规则见[版本来源](docs/maintenance.md#依赖版本来源)。
+- 删除最终游戏和依赖 DEX 的 `.line` 行号，保留方法和类名。崩溃堆栈将缺少源码行号。
+- 仅从游戏的 DEX 资源类中删除无静态引用的整数常量，保留全部 `R$id` 字段、数组、第三方资源类及原有资源文件。
+
 ## 资源处理
 
 - 保留 `res/` 下的全部文件，不重新编译其中的 XML。根目录的 `AndroidManifest.xml` 会单独修改。
 - 直接打包时原样复制 `resources.arsc`。Morphe Patcher 2.9.1 会重写资源表，实测 AAPT2 导出的资源 ID 和内容一致。
-- 只清理 `assets/ad-viewer/`、`assets/audience_network/` 和[清单列出的 28 个根目录文件](morphe/patches/src/main/kotlin/app/sjshb57/patches/plagueinc/cleanup/LiteRules.kt)。保留其他素材及未列出的 `.properties`。
+- 只删除 `assets/` 下的 `ad-viewer/`、`audience_network/` 两个目录。另清理[列出的 28 个根目录文件和部分 SDK 元数据](morphe/patches/src/main/kotlin/app/sjshb57/patches/plagueinc/cleanup/LiteRules.kt)。保留其他素材及未列出的 `.properties`。
 
 ## 使用限制
 
-- 缺少 `assets/` 的样本可用于构建和静态检查。运行游戏需补齐同版本的资源。更换签名前请备份存档，不同签名无法直接覆盖安装。
+- 缺少 `assets/` 或 `res/` 的样本可用于构建和静态检查。运行游戏需补齐同版本的资源。更换签名前请备份存档，不同签名无法直接覆盖安装。
 - 清单默认删除 Billing 权限、商店查询和部分 Google Play 入口。购买、商店跳转与相关弹窗可能不可用。保留年龄检查和隐私政策。
 - 隐藏升级横幅，游戏主栏使用无广告布局。本地 `PurchaseManager.isPremium()` 固定返回 `true`，会影响所有调用此方法的本地判断。此修改不会生成交易记录或发放广告奖励。
 - 已替换 Lite DEX 且仍保留原版游戏主库时，可用 `python3 -m lite native` 单独生成 `out/PlagueInc-Native-Sentry.mpp`。它只处理原生 Sentry，不能与整合补丁同时应用。

@@ -57,9 +57,11 @@ def prepare(apk, src, tmp, classes, cp):
     removed = set((tmp / "removed.txt").read_bytes().decode().split("\0")) - {""}
     native_count = sum(name.startswith("lib/") for name in removed)
     assets = sum(name.startswith("assets/") for name in removed)
+    roots_removed = sum("/" not in name for name in removed)
+    metadata = len(removed) - native_count - assets - roots_removed
     print(
         f"Removed {native_count} SDK libraries, {assets} ad asset entries "
-        f"and {len(removed) - native_count - assets} root files"
+        f"and {roots_removed} root files, plus {metadata} SDK metadata files"
     )
     return {MANIFEST: manifest, GAME_LIB: native}, removed
 
@@ -138,6 +140,12 @@ def build(apk, source_dir, out, *, lite_mpp):
         with zipfile.ZipFile(apk) as src, zipfile.ZipFile(dex) as payload:
             changes, removed = prepare(apk, src, tmp, classes, cp)
             assemble(src, payload, changes, target, removed)
+            if not any(
+                n.startswith("res/") and not n.endswith("/") for n in src.namelist()
+            ):
+                print(
+                    "Missing res/ in source. Use a complete matching APK for installation."
+                )
             if not any(
                 n.startswith("assets/") and not n.endswith("/") and n not in removed
                 for n in src.namelist()

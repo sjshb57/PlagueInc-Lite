@@ -1,6 +1,7 @@
 """Post-assembly checks for JNI, activity launches, resources and game calls."""
 
 from collections import Counter
+from dataclasses import replace
 
 from lite.analysis.abi import STATIC, resolve
 
@@ -53,21 +54,31 @@ def verify_calls(before, after):
         raise ValueError("An activity launch was not restored at its original caller")
 
 
-def check_host(src, host, lib, api, kept):
+def check_host(src, host, lib, api, kept, unused):
     if kept != host.classes.keys() or not host.classes.keys().isdisjoint(lib.classes):
         raise ValueError("Missing or duplicate classes after assembly")
     native = native_methods(src)
     if not native or native != native_methods(host):
         raise ValueError("JNI declarations changed")
     for t in kept:
-        if is_r(t) and src.classes[t] != host.classes[t]:
+        if not is_r(t):
+            continue
+        expected = src.classes[t]
+        if t in unused:
+            fields = expected.fields.copy()
+            for name in unused[t]:
+                del fields[name, "I"]
+            expected = replace(expected, fields=fields)
+        if expected != host.classes[t]:
             raise ValueError("Resource declaration changed: " + t)
-    for before, after in [
-        (src.static_ints, host.static_ints),
-        (src.arrays, host.arrays),
-    ]:
-        if {k: v for k, v in before.items() if k[0] in kept} != after:
-            raise ValueError("Linked resource values changed")
+    values = {
+        k: v
+        for k, v in src.static_ints.items()
+        if k[0] in kept and k[1] not in unused.get(k[0], ())
+    }
+    arrays = {k: v for k, v in src.arrays.items() if k[0] in kept}
+    if values != host.static_ints or arrays != host.arrays:
+        raise ValueError("Linked resource values changed")
     residue = sorted(t for t in host.type_ids if pending(t))
     if residue or host.modes:
         raise ValueError(

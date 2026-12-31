@@ -23,7 +23,8 @@ private val clearGame = patch {
 private fun XmlElement.clean() {
     for (child in children.toList()) {
         val target = if (child.tag == "intent") child.children("action").firstOrNull() else child
-        if (discard(tag, child.tag, target?.attribute("android:name").orEmpty())) {
+        val scheme = if (child.tag == "intent") child.children("data").singleOrNull()?.attribute("android:scheme") else null
+        if (discard(tag, child.tag, target?.attribute("android:name").orEmpty(), scheme)) {
             child.remove()
         } else if (child.tag in manifestContainers) {
             child.clean()

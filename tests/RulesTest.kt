@@ -34,6 +34,18 @@ fun main() {
         "custom.properties", "META-INF/services/example", "resources.arsc", "res/xml/billing.properties",
     )) check(!discardFile(name))
 
+    check(discardFile("META-INF/com/applovin/mediation/test-adapter/verification.properties"))
+    check(discardFile("META-INF/native-image/io.sentry/sentry/native-image.properties"))
+    check(!discardFile("META-INF/com/applovin/mediation/test-adapter/LICENSE"))
+    check(!discardFile("okhttp3/internal/publicsuffix/publicsuffixes.gz"))
+    check(discard("queries", "intent", "com.digitalturbine.ignite.cl.IgniteRemoteService"))
+    check(discard("queries", "intent", "android.intent.action.VIEW", "sms"))
+    check(!discard("queries", "intent", "android.intent.action.VIEW", "https"))
+    check(!discard("intent-filter", "intent", "android.intent.action.VIEW", "sms"))
+    check(discard("provider", "meta-data", "androidx.profileinstaller.ProfileInstallerInitializer"))
+    check(discard("application", "receiver", "androidx.profileinstaller.ProfileInstallReceiver"))
+    check(discard("manifest", "uses-permission", "android.permission.WAKE_LOCK"))
+    check(!discard("manifest", "uses-permission", "android.permission.ACCESS_NETWORK_STATE"))
     check(discard("manifest", "uses-permission", "com.android.vending.BILLING"))
     check(discard("provider", "meta-data", "androidx.work.WorkManagerInitializer"))
     check(discard("application", "activity", "com.chartboost.sdk.Sample"))

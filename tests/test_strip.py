@@ -3,6 +3,7 @@ import unittest
 import zipfile
 from collections import Counter
 from pathlib import Path
+from unittest.mock import patch
 
 from lite.game.checks import verify_calls
 from lite.game.rules import main_activity, menu, rewrite
@@ -209,7 +210,14 @@ class RuleTest(unittest.TestCase):
                 z.writestr("classes.dex", b"one")
                 z.writestr("classes2.dex", b"two")
                 z.writestr("assets/demo.dex", b"ignore")
-            combine(source, b"host", result)
+            host = Path(d) / "classes.dex"
+            host.write_bytes(b"host")
+            with patch("lite.strip.subprocess.run") as run:
+                combine(source, host, result, "classpath")
+            self.assertEqual(
+                [p.name for p in run.call_args.args[0][-3:]],
+                ["classes.dex", "classes2.dex", "classes3.dex"],
+            )
             with zipfile.ZipFile(result) as z:
                 self.assertEqual(
                     z.namelist(), ["classes.dex", "classes2.dex", "classes3.dex"]

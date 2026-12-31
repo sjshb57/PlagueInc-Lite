@@ -15,7 +15,11 @@ private fun ResXmlElement.clean() {
     removeElementsIf { child ->
         val target = if (child.name == "intent") child.getElement("action") else child
         val value = target?.let { AndroidManifestBlock.getAndroidNameValue(it) }.orEmpty()
-        discard(name, child.name, value)
+        val scheme = if (child.name == "intent") {
+            child.elements.asSequence().filter { it.name == "data" }.singleOrNull()
+                ?.searchAttributeByName("scheme")?.valueString
+        } else null
+        discard(name, child.name, value, scheme)
     }
     elements.asSequence().filter { it.name in manifestContainers }
         .forEach { it.clean() }

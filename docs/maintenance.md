@@ -47,7 +47,16 @@ python3 -m lite preview local/game.apk --lite-mpp
 
 ### 依赖版本来源
 
-1.28.2 的 APK 根目录包含部分组件的版本标记。比对 Maven 坐标、原包 `.properties` 和官方 AAR 中的同名文件后，将 `age-signals` 对齐至 0.0.4，`play-services-base` 和 `play-services-basement` 对齐至 18.10.0，`transport-api` 对齐至 3.0.0，`transport-runtime` 和 `transport-backend-cct` 对齐至 3.1.8，`firebase-encoders-json` 对齐至 18.0.0。下载与构建仍以锁文件及 SHA-256 为准。缺少标记不影响构建，广告 SDK 的版本标记也不会引入依赖。
+构建和验证会按 Maven 坐标核对根目录的 `.properties`、`META-INF/*.version` 和协程版本标记。在 `lite.json` 或验证报告的 `details.json` 中查看 `dependency_versions`。APK 签名不提供完整依赖清单，部分 Lifecycle 文件也只含 Gradle 任务描述。无效和缺失的标记会被忽略。原包实测读到 43 个有效版本，包含 GridLayout 1.1.0。
+
+下载时仍使用 `modules.lock` 中的版本和 SHA-256。出现差异会列出原包和锁定版本，不自动下载未知版本或加回广告依赖。升级时先核对来源和摘要，再通过 D8、R8 和带资源的 APK 验证。
+
+### 依赖与 DEX
+
+- 主栏 XML 需要 CardView，国家菜单及世界概览 XML 需要 GridLayout。Picasso 通过 OkHttp 加载图片。即使游戏没有直接调用这些类，也要检查 XML 和传递依赖。
+- 不再引入 ProfileInstaller 和旧版 WakefulBroadcastReceiver。Billing 直接使用 `CCTDestination`。已删除清单中的后端发现服务，因此 R8 构建前只排除 `CctBackendFactory`，其余类由 R8 判定是否保留。D8 用于对照，仍包含该工厂。
+- `strip` 比对游戏和候选库的字段引用，仅从游戏的 `R$*` 类移除未被引用的整数常量，保留 `R$id`、数组及所有第三方资源字段。组装后核对剩余声明和数值。若新版本引入按名称反射读取 R 字段的逻辑，先检查是否需要增加保留范围。
+- `StripLines.java` 通过现有 dexlib2 清理最终各 DEX 的行号记录，包括依赖 DEX。原 APK 和独立的候选库文件不变。使用 JDK 21 的单文件启动功能，无需额外构建系统。
 
 ## 游戏修改范围
 
@@ -61,11 +70,11 @@ python3 -m lite preview local/game.apk --lite-mpp
 
 ## APK 文件清理
 
-本地打包和 Morphe 整合补丁共用 `LiteRules.kt` 的 `discardFile`。仅按完整目录前缀匹配 `assets/ad-viewer/` 和 `assets/audience_network/`，根目录文件按 `rootMetadata` 精确匹配。其他目录内的同名文件、未列出的版本标记及 `META-INF/services/` 均保留。单独的原生 Sentry 补丁不执行文件清理。
+本地打包和 Morphe 整合补丁共用 `LiteRules.kt` 的 `discardFile`。仅按完整目录前缀匹配 `assets/ad-viewer/` 和 `assets/audience_network/`，根目录文件按 `rootMetadata` 精确匹配。另外移除部分已剥离 SDK 的版本标记、广告组件验证文件及 AppLovin 自带的域名后缀表。保留授权声明、应用使用的 OkHttp 后缀表、其他目录内的同名文件及 `META-INF/services/`。单独的原生 Sentry 补丁不执行文件清理。
 
 ## 清单与原生库
 
-`LiteRules.kt` 只删除匹配的声明。从原版或已手动精简的清单开始均可。保留原有启动、生命周期、游戏和年龄检查入口，移除广告、统计、WorkManager、Room 等入口。默认移除 Billing 权限、商店查询、Billing 元数据和 4 个 Billing 或 Google Play Activity。购买、商店跳转或部分 Google Play 弹窗可能无法正常使用。
+`LiteRules.kt` 只删除匹配的声明。从原版或已手动精简的清单开始均可。保留启动、生命周期、游戏、年龄检查及 Picasso 入口。清理广告、统计、WorkManager、Room、ProfileInstaller 等声明和未用的广告、日历、短信、拨号及浏览器服务查询。移除 Wi-Fi 状态、前台服务、唤醒锁、振动权限。默认移除 Billing 权限、商店查询、Billing 元数据和 4 个 Billing 或 Google Play Activity。购买、商店跳转或部分 Google Play 弹窗可能无法正常使用。
 
 补丁根据 ELF 符号和 PLT 重定位找到主库中的 Sentry 调用，保留系统日志、互斥锁释放和内存清理。移除对 `libsentry.so` 的硬依赖和对应导入，再删除 SDK 库。只删除 `libsentry.so` 会导致原版主库加载失败。
 
@@ -87,4 +96,4 @@ python3 -m tests.check_morphe
 python3 -m lite native
 ```
 
-单元测试只依赖 Python 标准库。其余三项需要 Java 21 和 curl。GitHub Actions 检查 Python 3.10 和 3.12，构建 D8 基线、编译整合入口、执行 Kotlin 规则检查并打包独立原生补丁。完整游戏构建和补丁执行留在本地。
+单元测试只依赖 Python 标准库。其余三项需要 JDK 21 和 curl。GitHub Actions 检查 Python 3.10 和 3.12，构建 D8 基线、编译整合入口、执行 Kotlin 规则检查并打包独立原生补丁。完整游戏构建和补丁执行留在本地。
