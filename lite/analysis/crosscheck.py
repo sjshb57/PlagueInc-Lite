@@ -40,16 +40,16 @@ def check_entries(apk, lib, inputs, declarations, report):
     report["missing_manifest_classes"] = sorted(
         (manifest & inputs) - lib.classes.keys()
     )
-    return dict(
-        manifest_pending=len(report["pending_manifest"]),
-        absent_aar_components=len(report["absent_aar_components"]),
-        views=len(expected),
-        unbundled_views=len(report["unbundled_views"]),
-        providers=len(services),
-        missing=len(missing)
+    return {
+        "manifest_pending": len(report["pending_manifest"]),
+        "absent_aar_components": len(report["absent_aar_components"]),
+        "views": len(expected),
+        "unbundled_views": len(report["unbundled_views"]),
+        "providers": len(services),
+        "missing": len(missing)
         + len(report["missing_providers"])
         + len(report["missing_manifest_classes"]),
-    )
+    }
 
 
 def group_platform_types(src, report):
@@ -129,12 +129,12 @@ def extended(apk, src, lib, report):
             matched += 1
     report["styleable_different_order"] = diffs
     report["styleable_unavailable"] = missing
-    return dict(
-        linked=audit(apk, src, report),
-        entry_points=check_entries(apk, lib, inputs, declarations, report),
-        by_platform=groups,
-        new_external_types=len(report["new_external_types"]),
-        styleable_same=matched,
-        styleable_reordered=len(diffs),
-        styleable_unavailable=len(missing),
-    )
+    return {
+        "linked": audit(apk, src, report),
+        "entry_points": check_entries(apk, lib, inputs, declarations, report),
+        "by_platform": groups,
+        "new_external_types": len(report["new_external_types"]),
+        "styleable_same": matched,
+        "styleable_reordered": len(diffs),
+        "styleable_unavailable": len(missing),
+    }

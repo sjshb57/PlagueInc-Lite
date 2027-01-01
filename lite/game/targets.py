@@ -25,7 +25,15 @@ TELEMETRY = (
 )
 
 REMOVED = {name[:-1] for name in (AD, CMP, STATS, CRASH, GAME + "VideoAdController;")}
+PLAY = (
+    "Lcom/android/billingclient/",
+    "Lcom/google/android/gms/",
+    "Lcom/google/android/play/",
+    "Lcom/google/android/datatransport/",
+    "Lcom/google/firebase/",
+)
 SEPARATE = (
+    *PLAY,
     "Lcom/applovin/",
     "Lcom/safedk/",
     "Lio/sentry/",
@@ -35,11 +43,6 @@ SEPARATE = (
     "Lcom/pgl/",
     "Lcom/apm/insight/",
     "Lcom/digitalturbine/",
-    "Lcom/google/android/gms/internal/ads/",
-    "Lcom/google/android/gms/internal/consent_sdk/",
-    "Lcom/google/android/gms/ads_identifier/",
-    "Lcom/google/android/gms/measurement/",
-    "Lcom/google/android/gms/internal/measurement/",
     "Lcom/mbridge/",
     "Lcom/inmobi/",
     "Lcom/unity3d/",
@@ -47,11 +50,8 @@ SEPARATE = (
     "Lcom/fyber/",
     "Lcom/vungle/",
     "Lcom/facebook/ads/",
-    "Lcom/google/android/gms/ads/",
     "Lcom/iab/omid/",
     "Lcom/tiktok/",
-    "Lcom/google/firebase/analytics/",
-    "Lcom/google/firebase/crashlytics/",
 )
 
 

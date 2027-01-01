@@ -26,19 +26,12 @@ def parse_args(argv):
         "verify": "Check a dependency archive and write JSON diagnostics",
         "strip": "Build Lite DEX using an existing dependency archive",
         "preview": "Assemble an unsigned APK from verified Lite DEX",
-        "native": "Build only the standalone native Sentry patch without an APK",
     }.items():
         cmd = commands.add_parser(name, help=description, description=description)
         if name == "deps":
             cmd.add_argument("--shrink", type=Path, dest="apk", metavar="APK")
-        elif name != "native":
+        else:
             cmd.add_argument("apk", type=Path)
-        if name in ("build", "preview"):
-            cmd.add_argument(
-                "--lite-mpp",
-                action="store_true",
-                help="Also package private Lite DEX for Morphe",
-            )
         if name in ("verify", "strip"):
             cmd.add_argument("--candidate", type=Path, help="Dependency DEX archive")
         if name == "verify":
@@ -68,14 +61,12 @@ def parse_args(argv):
 
 
 def run(args, stage):
-    if args.command == "native":
-        return preview.native(stage)
     if args.command == "verify":
         return verify(
             args.apk, args.candidate, stage, full=args.extended, strict=args.strict
         )
     if args.command == "preview":
-        return preview.build(args.apk, args.out, stage, lite_mpp=args.lite_mpp)
+        return preview.build(args.apk, args.out, stage)
     if not args.apk:
         dependencies.build(stage / "candidate.zip")
         return
@@ -93,7 +84,7 @@ def run(args, stage):
 
     strip.build(args.apk, candidate, stage, src, lib, api)
     if args.command == "build":
-        preview.build(args.apk, stage, stage, lite_mpp=args.lite_mpp)
+        preview.build(args.apk, stage, stage)
 
 
 def execute(args):

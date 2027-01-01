@@ -1,4 +1,4 @@
-"""Compile the integrated entry point and exercise its rules without a game APK."""
+"""Compile the APK tools and exercise their rules without a game APK."""
 
 import os
 import subprocess
@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from lite.inputs import modules
-from lite.morphe import LITE, compile_tools
+from lite.preview import compile_tools
 from lite.strip import combine, run
 
 
@@ -40,8 +40,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         check_lines(Path(folder))
         test = Path(__file__).with_name("RulesTest.kt")
-        compiled, jars = compile_tools(Path(folder), LITE, extra=[test])
-        cp = os.pathsep.join(map(str, [compiled, *jars]))
+        cp = compile_tools(Path(folder), test)
         subprocess.run(["java", "-cp", cp, "RulesTestKt"], check=True)
 
 

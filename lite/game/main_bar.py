@@ -10,11 +10,21 @@ BAR_FLAG = HUD + "->showingAdsBar:Z"
 
 
 def hide_banner(lines):
-    if lines[1:] == ["return-void"]:
-        return
-    position(lines, '"premium_ad_bg_"')
-    position(lines, "Landroid/widget/ImageView;->setImageResource(I)V")
-    lines[:] = [".locals 0", "return-void"]
+    hidden = [
+        ".locals 1",
+        "if-eqz p1, :done",
+        "const/4 v0, 0x0",
+        "invoke-virtual {p1, v0}, Landroid/view/View;->setOnClickListener(Landroid/view/View$OnClickListener;)V",
+        "invoke-virtual {p1, v0}, Landroid/view/View;->setClickable(Z)V",
+        "const/16 v0, 0x8",
+        "invoke-virtual {p1, v0}, Landroid/view/View;->setVisibility(I)V",
+        ":done",
+        "return-void",
+    ]
+    if lines != hidden and lines[1:] != ["return-void"]:
+        position(lines, '"premium_ad_bg_"')
+        position(lines, "Landroid/widget/ImageView;->setImageResource(I)V")
+    lines[:] = hidden
 
 
 def premium_getter(lines):

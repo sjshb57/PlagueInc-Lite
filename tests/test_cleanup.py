@@ -1,12 +1,9 @@
 import io
-import tempfile
 import unittest
 import zipfile
-from pathlib import Path
 
 from lite.analysis.dex import Index
 from lite.analysis.versions import dependency_versions
-from lite.dependencies import write_jar
 from lite.game.targets import GAME
 from lite.strip import trim_constants, unused_constants
 
@@ -47,31 +44,8 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(
             versions["detected"],
             {
-                "com.google.android.play:core-common": "2.0.4",
                 "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm": "1.10.2",
                 grid: "0.1.0",
             },
         )
         self.assertEqual(versions["differences"][grid]["apk"], "0.1.0")
-
-    def test_cct_filter_is_limited_to_the_backend_factory(self):
-        factory = "com/google/android/datatransport/cct/CctBackendFactory.class"
-        entries = {
-            factory,
-            "example/CctBackendFactory.class",
-            "com/google/android/datatransport/cct/CCTDestination.class",
-        }
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, "w") as z:
-            for name in entries:
-                z.writestr(name, b"code")
-        with tempfile.TemporaryDirectory() as d:
-            for name, shrink, expected in [
-                ("transport-backend-cct-1.jar", True, entries - {factory}),
-                ("transport-backend-cct-1.jar", False, entries),
-                ("other.jar", True, entries),
-            ]:
-                jar = Path(d) / name
-                write_jar(jar, data.getvalue(), shrink)
-                with zipfile.ZipFile(jar) as z:
-                    self.assertEqual(set(z.namelist()), expected)

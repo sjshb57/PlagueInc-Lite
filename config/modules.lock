@@ -14,13 +14,6 @@ androidx.customview:customview-poolingcontainer:1.0.0:aar 3584102fc49bf399c56e3b
 androidx.savedstate:savedstate:1.2.1:aar 21a7d4bcf6bdb94ad7b9283801529300b4fbb8808ca4f191e0cdce6fd8e4705a
 androidx.lifecycle:lifecycle-runtime-android:2.8.7:aar b8eb997dd434d70eb97cbd6d1395b6337c6771717c7acd59f11c0853f3860284
 androidx.lifecycle:lifecycle-process:2.8.7:aar 62e076a2de2d650a23bf79495419f8a4357ad8e9b28d801318d0fcdd6e35fa87
-com.android.billingclient:billing:9.1.0:aar d28286d4e4c18725510980de01211d9b72501e7146d96817fa0c9999af9b0d22
-com.google.android.gms:play-services-games-v2:22.0.0:aar 330e387f3acab494267e0b8c12c138237c5c56bda0d8ff8d4c223556d09a99fb
-com.google.android.gms:play-services-base:18.10.0:aar 4f5be791c644fde538a2bfc64c8611c926aed575fef5db0d3fb39c05cc6fa8ec
-com.google.android.gms:play-services-basement:18.10.0:aar 859963500c141053043e6b02ff3065609184078d8c72799f4d162058be52fff8
-com.google.android.gms:play-services-tasks:18.4.1:aar e8e3a012e50209f80ce2d988ad3b31927d20fee155d0b6538859bc0d903673d2
-com.google.android.play:age-signals:0.0.4:aar 0f47c1dcef35feb637d879cd7fffff555a19398b850b2cc9814f61f54876e989
-com.google.android.play:review:2.0.2:aar 1602026678231dba0f7482d1244e45ff83d9ff22fc8b6d6be8961228ac7a32dd
 com.android.volley:volley:1.2.1:aar dbf04a23ff91b6717571afe722fe4bd5776257f59111d7c2cdfb3a9d5f8888ee
 com.squareup.picasso:picasso:2.8:aar 61dfe98568b94c89ced9ad907105d71d8108c96b37431ac95cc5514224ca9b20
 com.squareup.okhttp3:okhttp:4.12.0:jar b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0
@@ -52,13 +45,5 @@ androidx.versionedparcelable:versionedparcelable:1.1.1:aar 57e8d93260d18d5b9007c
 org.jetbrains.kotlin:kotlin-stdlib:2.1.21:jar 263bdc679e1f62012db7b091796279b6d71cf36f4797a98ff1ace05835f201c8
 org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2:jar 5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd
 org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2:jar e713f1f874244115a07571065cffa0f24f5e78300e9720fea16de3af1d75fd41
-com.google.android.play:core-common:2.0.4:aar 36400824014fc61d9379b13dd1ab13f6514847fb04347c0fdfe618bace78f3ed
-com.google.android.datatransport:transport-api:3.0.0:aar 4e6983c0703b357df6f1c6ceacb1b5dfc2c5006a789c799fec2298b2b5337466
-com.google.android.datatransport:transport-runtime:3.1.8:aar cb9353ef1791ae17097d878ca711e25a9c32cec9042adc49b00cadfee1a7290b
-com.google.android.datatransport:transport-backend-cct:3.1.8:aar e17edd1ef7fd475c90baa4e39422332f27087d34bcb46cb48ce86af9a54a612e
-com.google.firebase:firebase-encoders:17.0.0:jar 282a5a703f9b7eb56508dde97ea918e95d73318b157050f457f7a86dca750150
-com.google.firebase:firebase-encoders-json:18.0.0:aar 80aece7e1ef58957ca2fc1957bc9208ec92a3a9528201331d3c63e3182570f97
-com.google.firebase:firebase-encoders-proto:16.0.0:jar 293db96a0d1d43f033167881b638d8fde844e4e5495f5101cf52295765295e0e
 com.google.guava:listenablefuture:1.0:jar e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069
-javax.inject:javax.inject:1:jar 91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff
 androidx.legacy:legacy-support-core-ui:1.0.0:aar 0d1260c6e7e6a337f875df71b516931e703f716e90889817cd3a20fa5ac3d947

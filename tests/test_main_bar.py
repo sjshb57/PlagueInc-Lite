@@ -34,6 +34,16 @@ class MainBarTest(unittest.TestCase):
         output = rewrite(owner, banner + other, Counter())
         self.assertIn(signature, output)
         self.assertNotIn("setImageResource", output)
+        self.assertIn("->setOnClickListener(", output)
+        self.assertIn("->setClickable(Z)V", output)
+        self.assertIn("const/16 v0, 0x8", output)
+        self.assertIn("->setVisibility(I)V", output)
+        self.assertEqual(
+            rewrite(
+                owner, method("static " + signature, "return-void") + other, Counter()
+            ),
+            output,
+        )
         self.assertTrue(output.endswith(other))
         self.assertEqual(rewrite(owner, output, Counter()), output)
 

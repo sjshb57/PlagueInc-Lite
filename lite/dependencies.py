@@ -4,7 +4,6 @@ import re
 import subprocess
 import tempfile
 import zipfile
-from io import BytesIO
 from pathlib import Path
 
 from lite.analysis.abi import resolve
@@ -33,18 +32,6 @@ def keep_rules(src, api):
             yield f"-keep class {name} {{ *; }}"
 
 
-def write_jar(jar, data, shrink):
-    # Billing still uses CCTDestination after the backend service is removed.
-    if not shrink or not jar.name.startswith("transport-backend-cct-"):
-        jar.write_bytes(data)
-        return
-    factory = "com/google/android/datatransport/cct/CctBackendFactory.class"
-    with zipfile.ZipFile(BytesIO(data)) as src, zipfile.ZipFile(jar, "w") as out:
-        for entry in src.infolist():
-            if entry.filename != factory:
-                out.writestr(entry, src.read(entry))
-
-
 def unpack(artifacts, tmp, shrink):
     jars, configs = [], []
     for a in artifacts:
@@ -55,7 +42,7 @@ def unpack(artifacts, tmp, shrink):
             for i, path in enumerate(sorted(z.namelist())):
                 if is_aar_jar(path):
                     jar = tmp / f"{a.stem}-{i}.jar"
-                    write_jar(jar, z.read(path), shrink)
+                    jar.write_bytes(z.read(path))
                     jars.append(jar)
                 if shrink and path in {"proguard.txt", "consumer-rules.pro"}:
                     config = tmp / f"{a.stem}-{i}.pro"

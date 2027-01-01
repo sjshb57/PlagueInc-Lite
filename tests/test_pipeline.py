@@ -13,7 +13,6 @@ from lite.analysis.instructions import instructions
 from lite.analysis.platform import host_platform
 from lite.archives import dex_names
 from lite.game.targets import HELP_DESK, HELPERS, is_external, is_game
-from lite.morphe import LITE, NATIVE, sources
 
 
 class DexTest(unittest.TestCase):
@@ -105,17 +104,9 @@ class DexTest(unittest.TestCase):
 
 
 class PipelineTest(unittest.TestCase):
-    def test_morphe_entry_points_are_isolated_before_compilation(self):
-        for entry in (None, LITE, NATIVE):
-            files = sources(entry)
-            self.assertTrue(all(p.is_file() for p in files))
-            names = {p.name for p in files}
-            self.assertEqual(names & {LITE, NATIVE}, {entry} if entry else set())
-            self.assertEqual("Preview.kt" in names, entry != NATIVE)
-
     def test_build_uses_newly_compiled_dependencies(self):
         with tempfile.TemporaryDirectory() as folder:
-            args = parse_args(["build", "game.apk", "--lite-mpp", "--out", folder])
+            args = parse_args(["build", "game.apk", "--out", folder])
             out = Path(folder)
             (out / "shrunk.zip").write_bytes(b"stale")
             with (
@@ -134,7 +125,7 @@ class PipelineTest(unittest.TestCase):
                     args.apk, candidate, candidate.parent, src, deps.return_value, sdk
                 )
                 preview.assert_called_once_with(
-                    args.apk, candidate.parent, candidate.parent, lite_mpp=True
+                    args.apk, candidate.parent, candidate.parent
                 )
 
     def test_staged_failure_preserves_existing_output(self):

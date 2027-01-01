@@ -1,11 +1,3 @@
-import app.sjshb57.patches.plagueinc.cleanup.GAME_LIB
-import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
-import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
-import app.sjshb57.patches.plagueinc.cleanup.checkTarget
-import app.sjshb57.patches.plagueinc.cleanup.discard
-import app.sjshb57.patches.plagueinc.cleanup.discardFile
-import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
-import app.sjshb57.patches.plagueinc.cleanup.sentryLibraries
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -26,7 +18,7 @@ fun main() {
         .putInt(0, 0x464c457f).putInt(4, 0x0102).putInt(16, 0xb70003)
         .putLong(40, 64).putShort(58, 64).putShort(60, 2).putShort(62, 1)
     check(runCatching { NativeSentry(truncated.array()) }.exceptionOrNull() is IllegalArgumentException)
-    check(sdkLibraries.containsAll(sentryLibraries))
+    check("lib/arm64-v8a/libsentry.so" in sdkLibraries)
     check("lib/arm64-v8a/libnms.so" in sdkLibraries)
     check(required.none { it in sdkLibraries })
     check("assets/libnms.so" !in sdkLibraries && "lib/arm64-v8a/libfuture.so" !in sdkLibraries)
@@ -67,5 +59,8 @@ fun main() {
     check(!discard("provider", "meta-data", "androidx.lifecycle.ProcessLifecycleInitializer"))
     check(!discard("application", "activity", "com.ndemiccreations.supportnexus.HelpDeskActivity"))
     check(!discard("application", "activity", "com.example.UnknownActivity"))
-    println("Morphe target, manifest and native rules passed")
+    check(discard("application", "provider", "com.google.android.gms.games.provider.PlayGamesInitProvider"))
+    check(discard("application", "activity", "com.google.android.play.agesignals.AgeSharingConsentWrapperActivity"))
+    check(discard("queries", "package", "com.google.android.gms"))
+    println("APK target, manifest and native rules passed")
 }

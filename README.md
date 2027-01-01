@@ -1,31 +1,24 @@
 # PlagueInc-Lite
 
-在本地精简 **Plague Inc. 1.28.3（185279581）arm64 单 APK**，移除广告、统计和崩溃上报，保留游戏主体、帮助中心与原有资源。
+在本地精简 **Plague Inc. 1.28.3（185279581）arm64 单 APK**。保留游戏主体、本地存档逻辑和帮助中心。
 
 ## 构建
 
-准备 Python 3.10+、JDK 21、curl 和完整原版 APK。在仓库根目录运行以下命令。
+准备 Python 3.10+、JDK 21、curl 和完整原版 APK，在仓库根目录运行以下命令。
 
 ```sh
-python3 -m lite build local/game.apk --lite-mpp
+python3 -m lite build local/game.apk
 ```
 
-首次构建会下载校验过的工具和依赖到 `cache/`。只需要 APK 时可省略 `--lite-mpp`。下列两种方式任选其一。
-
-| 输出 | 用法 |
-| --- | --- |
-| `out/lite-unsigned.apk` | 自行签名后安装。更换签名前请备份存档 |
-| `out/PlagueInc-Lite.mpp` | 导入 Morphe，对完整的同版原包应用 **Plague Inc. Lite** |
-
-补丁内含游戏 DEX。请勿公开上传补丁、APK 或中间产物。缺少游戏素材或 `res/` 的样本仅适合分析和构建验证。
+首次构建会下载并校验工具和依赖，缓存在 `cache/`。输出为 `out/lite-unsigned.apk`，签名后安装。更换签名前请备份存档。缺少 `res/` 或游戏素材的样本仅适合构建验证。
 
 ## 默认处理
 
-- 使用 R8 裁剪依赖，清除 DEX 行号和未使用的游戏资源常量。保留 `R$id`、资源数组和第三方资源类。
-- 清理 `AndroidManifest.xml`，解除游戏主库对 Sentry 的依赖，删除不再使用的 SDK 原生库。
-- 删除根目录 `com/`、`google/`、部分 SDK 元数据和 `assets/` 下的 `ad-viewer/`、`audience_network/`。保留其他素材和全部 `res/` 文件，不重编资源 XML。
-- 直接打包原样复制 `resources.arsc`。Morphe Patcher 2.9.1 会重写资源表，实测 AAPT2 导出的资源 ID 和内容一致。
+- 移除广告、统计、崩溃上报、Google Play 服务和 Billing，隐藏升级横幅、Google 登录和恢复入口。
+- 使用 R8 裁剪依赖，保留类名，清除 DEX 行号和未使用的游戏资源常量。
+- 清理清单和 SDK 文件，解除游戏主库对 Sentry 的依赖。删除根目录 `com/`、`google/` 和广告目录 `assets/ad-viewer/`、`assets/audience_network/`。
+- 原样复制 `resources.arsc`、`res/` 和其他游戏素材，不重编资源 XML。
 
-主栏使用无广告布局。本地 `PurchaseManager.isPremium()` 固定返回 `true`，不生成交易记录或广告奖励。Billing 权限和部分商店入口已移除，购买或相关弹窗可能不可用。
+Google 登录、云存档、在线成就、排行榜、购买和恢复购买不可用。Play 年龄信号走游戏原有的服务不可用分支。本地 `PurchaseManager.isPremium()` 固定返回 `true`，不生成交易记录或广告奖励。
 
-分步构建、独立 Sentry 补丁和验证方法见[维护说明](docs/maintenance.md)。
+请勿公开上传 APK 或游戏文件。分步构建与检查见[维护说明](docs/maintenance.md)。

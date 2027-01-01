@@ -39,7 +39,5 @@ jobs:
       - run: python -m unittest -v
       - name: Build D8 dependencies
         run: python -m lite deps
-      - name: Compile Lite and test shared Kotlin rules
-        run: python -m tests.check_morphe
-      - name: Build standalone native patch
-        run: python -m lite native
+      - name: Test APK rules and DEX cleanup
+        run: python -m tests.check_tools

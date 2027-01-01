@@ -18,6 +18,15 @@ def ops(body):
     ]
 
 
+def body(method, lines):
+    return (
+        method[0].split("\n", 1)[0]
+        + "\n"
+        + "".join("    " + line + "\n" for line in lines)
+        + ".end method"
+    )
+
+
 def registers(line):
     return line.split("{", 1)[1].split("}", 1)[0].split(", ")
 

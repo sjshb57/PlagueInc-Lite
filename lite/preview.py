@@ -1,4 +1,4 @@
-"""Build a local unsigned APK and optional Morphe bundle from verified Lite DEX."""
+"""Assemble and check the local unsigned APK."""
 
 import io
 import json
@@ -16,13 +16,12 @@ from lite.analysis.dex import Index
 from lite.analysis.resources import xml_entries
 from lite.archives import DEX, dex_names
 from lite.game.targets import pending
-from lite.inputs import sha256
-from lite.morphe import LITE, NATIVE, build_patch, compile_tools
+from lite.inputs import ROOT, modules, pinned, sha256
 
 MANIFEST = "AndroidManifest.xml"
 GAME_LIB = "lib/arm64-v8a/libPlagueIncAndroidNative.so"
 SIGNATURE = re.compile(
-    r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC)|SIG-[^/]+)", re.I
+    r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC)|SIG-[^/]+)", re.IGNORECASE
 )
 
 
@@ -127,21 +126,42 @@ def assemble(src, dex, changes, output, removed=()):
                 raise ValueError(f"Unexpected content change: {name}")
 
 
-def native(out):
-    with tempfile.TemporaryDirectory(dir=out) as folder:
-        tmp = Path(folder)
-        build_patch(tmp, out, *compile_tools(tmp, NATIVE))
+def compile_tools(tmp, *extra):
+    jars = [
+        *modules("preview.lock"),
+        pinned("modules.lock", "kotlinx-coroutines-core-jvm"),
+        pinned("classpath.lock", "annotations"),
+    ]
+    cp = os.pathsep.join(map(str, jars))
+    output = tmp / "preview.jar"
+    subprocess.run(
+        [
+            "java",
+            "-cp",
+            cp,
+            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+            "-no-stdlib",
+            "-no-reflect",
+            "-classpath",
+            cp,
+            "-d",
+            output,
+            *sorted((ROOT / "apk").glob("*.kt")),
+            *extra,
+        ],
+        check=True,
+    )
+    return os.pathsep.join([str(output), cp])
 
 
-def build(apk, source_dir, out, *, lite_mpp):
+def build(apk, source_dir, out):
     dex = source_dir / "lite.zip"
     report = json.loads((source_dir / "lite.json").read_text(encoding="utf8"))
     classes = check_input(apk, dex, report)
     target = out / "lite-unsigned.apk"
     with tempfile.TemporaryDirectory(dir=out) as folder:
         tmp = Path(folder)
-        compiled, jars = compile_tools(tmp, LITE if lite_mpp else None)
-        cp = os.pathsep.join(map(str, [compiled, *jars]))
+        cp = compile_tools(tmp)
         with zipfile.ZipFile(apk) as src, zipfile.ZipFile(dex) as payload:
             changes, removed = prepare(apk, src, tmp, classes, cp)
             assemble(src, payload, changes, target, removed)
@@ -158,6 +178,4 @@ def build(apk, source_dir, out, *, lite_mpp):
                 print(
                     "No assets left in APK. Restore the matching game assets before signing and testing."
                 )
-        if lite_mpp:
-            build_patch(tmp, out, compiled, jars, dex)
         print(f"{target.name}  {sha256(target)}")

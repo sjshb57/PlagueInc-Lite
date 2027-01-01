@@ -1,13 +1,20 @@
-package app.sjshb57.patches.plagueinc.cleanup
+private const val VERSION = "1.28.3"
+private const val VERSION_CODE = 185279581L
+
+internal fun checkTarget(packageName: String, version: String, code: Long) {
+    require(packageName == "com.miniclip.plagueinc" && version == VERSION && code == VERSION_CODE) {
+        "Expected Plague Inc. $VERSION ($VERSION_CODE) for arm64"
+    }
+}
 
 private const val ARM64 = "lib/arm64-v8a"
 internal const val GAME_LIB = "$ARM64/libPlagueIncAndroidNative.so"
-internal val sentryLibraries = setOf("$ARM64/libsentry.so", "$ARM64/libsentry-android.so")
 
-internal val sdkLibraries = sentryLibraries + listOf(
+internal val sdkLibraries = setOf(
+    "sentry", "sentry-android",
     "apminsighta", "apminsightb", "applovin-native-crash-reporter",
     "buffer_pgl", "file_lock_pgl", "nms", "pglarmor", "tt_ugen_layout", "unitycoherencenative",
-).map { "$ARM64/lib$it.so" }
+).mapTo(mutableSetOf()) { "$ARM64/lib$it.so" }
 
 internal fun checkLibraries(paths: Collection<String>) {
     require(
@@ -77,7 +84,7 @@ private val permissions = setOf(
 private val packages = setOf(
     "com.ndemiccreations.scenariocreator", "com.ndemiccreations.afterinc",
     "com.ndemiccreations.rebelinc", "com.ndemiccreations.plague_tbg",
-    "com.android.vending", "com.google.market", "com.amazon.venezia", "com.sec.android.app.samsungapps",
+    "com.google.android.gms", "com.android.vending", "com.google.market", "com.amazon.venezia", "com.sec.android.app.samsungapps",
     "com.xiaomi.market", "com.huawei.appmarket", "com.oppo.market", "com.bbk.appstore",
     "com.topjohnwu.magisk", "eu.chainfire.supersu", "com.noshufou.android.su",
     "com.koushikdutta.superuser", "com.thirdparty.superuser",
@@ -92,19 +99,17 @@ private val unusedActions = setOf(
 )
 
 private val sdkPrefixes = listOf(
-    "androidx.work.", "com.applovin.", "com.bytedance.", "com.chartboost.sdk.",
+    "androidx.work.", "com.android.billingclient.", "com.applovin.", "com.bytedance.", "com.chartboost.sdk.",
     "com.facebook.ads.", "com.fyber.", "com.google.android.datatransport.",
-    "com.google.android.gms.ads.", "com.inmobi.ads.", "com.mbridge.msdk.",
+    "com.google.android.gms.", "com.google.android.play.", "com.inmobi.ads.", "com.mbridge.msdk.",
     "com.unity3d.", "com.vungle.ads.", "io.sentry.",
 )
 
 private val declarations = setOf(
     "androidx.profileinstaller.ProfileInstallReceiver",
     "androidx.room.MultiInstanceInvalidationService", "android.ext.adservices",
-    "com.amazon.privacypass", "applovin.sdk.key", "com.google.android.play.billingclient.version",
-    "com.android.billingclient.api.ProxyBillingActivity", "com.android.billingclient.api.ProxyBillingActivityV2",
-    "com.google.android.gms.common.api.GoogleApiActivity", "com.google.android.play.core.hsdp.service.HsdpShimActivity",
-    "com.google.android.play.core.common.PlayCoreDialogWrapperActivity", "com.android.stamp.source",
+    "com.amazon.privacypass", "applovin.sdk.key",
+    "com.android.stamp.source",
     "com.android.stamp.type", "com.android.vending.splits", "com.android.vending.derived.apk.id",
     "com.android.dynamic.apk.fused.modules",
 )

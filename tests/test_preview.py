@@ -7,7 +7,6 @@ from pathlib import Path
 
 from lite import __version__
 from lite.inputs import sha256
-from lite.morphe import write_payload
 from lite.preview import GAME_LIB, MANIFEST, assemble, check_input
 
 
@@ -84,34 +83,6 @@ class PreviewTest(unittest.TestCase):
                 lengths = struct.unpack_from("<HH", output.getvalue(), pos + 26)
                 align = 16384 if entry.filename.endswith(".so") else 4
                 self.assertEqual((pos + 30 + sum(lengths)) % align, 0)
-
-    def test_payload_contains_only_root_dex_in_order(self):
-        src, result = io.BytesIO(), io.BytesIO()
-        names = ["classes.dex", "classes2.dex", "classes3.dex"]
-        with zipfile.ZipFile(src, "w") as z:
-            for name in names:
-                z.writestr(name, name.encode())
-        with zipfile.ZipFile(result, "w") as z:
-            z.writestr("classes.dex", b"patch")
-            write_payload(z, src)
-        root = "extensions/plagueinc/"
-        with zipfile.ZipFile(result) as z:
-            self.assertEqual(z.read("classes.dex"), b"patch")
-            self.assertEqual(z.read(root + "dex.list").decode().splitlines(), names)
-            for name in names:
-                self.assertEqual(z.read(root + name), name.encode())
-
-    def test_payload_rejects_unexpected_files_and_missing_dex(self):
-        for name in ("classes2.dex", "assets/classes.dex", "AndroidManifest.xml"):
-            with self.subTest(name=name):
-                src = io.BytesIO()
-                with zipfile.ZipFile(src, "w") as z:
-                    z.writestr(name, b"other")
-                with (
-                    zipfile.ZipFile(io.BytesIO(), "w") as out,
-                    self.assertRaises(ValueError),
-                ):
-                    write_payload(out, src)
 
     def test_dex_archive_cannot_replace_other_files(self):
         buf = io.BytesIO()

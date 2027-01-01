@@ -1,5 +1,3 @@
-package app.sjshb57.patches.plagueinc.cleanup
-
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 

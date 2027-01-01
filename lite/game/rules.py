@@ -2,10 +2,12 @@
 
 import re
 
+from . import offline
 from .main_bar import EDITS
 from .smali import (
     METHOD,
     application,
+    body,
     launchers,
     ops,
     position,
@@ -19,6 +21,7 @@ from .targets import (
     ERROR,
     GAME,
     NAV,
+    PLAY,
     REWARD,
     SEPARATE,
     STATS,
@@ -28,6 +31,9 @@ from .targets import (
 
 EDIT_MARKERS = (
     "safedk_",
+    *PLAY,
+    "->restorePurchases(",
+    *offline.BUTTONS,
     AD,
     CMP,
     STATS,
@@ -326,6 +332,9 @@ def rewrite(t, text, counts):
         text = text.replace(
             "Lio/sentry/android/core/SentryLogcatAdapter;->", "Landroid/util/Log;->"
         )
+    text = offline.prepare(t, text)
+    if text is None:
+        return None
     wrappers = launchers(text)
 
     def method(m):
@@ -346,11 +355,18 @@ def rewrite(t, text, counts):
             return ""
         if owner == "menu/CureInfoMenu" and sig == "prepareAd(Landroid/view/View;)V":
             return ""
+        if owner in ("MainActivity", "menu/GameFinishMenu") and any(
+            p in sig for p in PLAY
+        ):
+            return ""
         edit = EDITS.get((owner, sig))
         if not edit and not any(token in m[0] for token in EDIT_MARKERS):
             return m[0]
         original = ops(m[2])
         lines = original.copy()
+        offline.detach(owner, sig, lines)
+        if any(key in m[2] for key in offline.BUTTONS):
+            offline.hide_buttons(lines)
         if edit:
             edit(lines)
         if owner == "MainActivity":
@@ -360,12 +376,7 @@ def rewrite(t, text, counts):
         result = clean_calls(t, owner, lines, wrappers, counts)
         if result == original:
             return m[0]
-        return (
-            m[0].split("\n", 1)[0]
-            + "\n"
-            + "".join("    " + s + "\n" for s in result)
-            + ".end method"
-        )
+        return body(m, result)
 
     out = METHOD.sub(method, text)
     if "safedk" in out.lower() or any(p in out for p in SEPARATE):

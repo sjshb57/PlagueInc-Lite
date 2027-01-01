@@ -1,11 +1,3 @@
-import app.sjshb57.patches.plagueinc.cleanup.GAME_LIB
-import app.sjshb57.patches.plagueinc.cleanup.NativeSentry
-import app.sjshb57.patches.plagueinc.cleanup.checkLibraries
-import app.sjshb57.patches.plagueinc.cleanup.checkTarget
-import app.sjshb57.patches.plagueinc.cleanup.discard
-import app.sjshb57.patches.plagueinc.cleanup.discardFile
-import app.sjshb57.patches.plagueinc.cleanup.manifestContainers
-import app.sjshb57.patches.plagueinc.cleanup.sdkLibraries
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlElement
 import java.io.File
