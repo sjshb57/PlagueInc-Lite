@@ -26,20 +26,18 @@ SIGNATURE = re.compile(
 )
 
 
-def check_target(apk):
+def check_target(apk, *, require_native=True):
     with zipfile.ZipFile(apk) as src:
         names = src.namelist()
         if len(names) != len(set(names)):
             raise ValueError("Duplicate APK entries")
-        for name in (
-            MANIFEST,
-            "resources.arsc",
-            GAME_LIB,
-            "lib/arm64-v8a/libc++_shared.so",
-        ):
+        required = [MANIFEST, "resources.arsc"]
+        if require_native:
+            required.extend((GAME_LIB, "lib/arm64-v8a/libc++_shared.so"))
+        for name in required:
             if name not in names:
                 raise ValueError(f"Missing {name} in source APK")
-        if any(
+        if require_native and any(
             n != GAME_LIB
             and n.startswith("lib/")
             and n.endswith("/libPlagueIncAndroidNative.so")
@@ -110,7 +108,9 @@ def preserve(name, removed):
 
 def copy_entry(out, info, stream):
     dest = zipfile.ZipInfo(info.filename, info.date_time)
-    dest.compress_type = info.compress_type
+    dest.compress_type = (
+        zipfile.ZIP_STORED if info.filename == "resources.arsc" else info.compress_type
+    )
     dest.external_attr = info.external_attr
     if dest.compress_type == zipfile.ZIP_STORED:
         align = 16384 if dest.filename.endswith(".so") else 4

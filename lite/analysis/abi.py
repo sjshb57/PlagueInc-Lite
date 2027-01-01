@@ -1,7 +1,8 @@
 """Resolve members and compare the original game ABI with candidate libraries."""
 
 from lite.analysis.platform import host_platform
-from lite.game.targets import HOST, is_external, is_game, is_r, pending
+from lite.game.network import ICON_METHODS, SCENARIO
+from lite.game.targets import HOST, ICONS, is_external, is_game, is_r, pending
 
 VIS_PUBLIC = 1
 VIS_PRIVATE = 2
@@ -117,20 +118,27 @@ def collect(src, lib, api):
     game = {t: c for t, c in src.classes.items() if is_game(t)}
     merged = host_api | lib.classes | game
     external = {
-        t for t in src.targets if is_external(t) and t not in api and t in src.classes
+        t: src.classes[t].flags
+        for t in src.targets
+        if is_external(t) and t not in api and t in src.classes
     }
+    injected = set()
+    if SCENARIO in game:
+        external[ICONS] = VIS_PUBLIC
+        injected = {(ICONS, name, sig, 3) for name, sig in ICON_METHODS.items()}
     result = {"types": []}
     for t in sorted(external):
         status = "ok"
         if t not in lib.classes:
             status = "missing"
-        elif (src.classes[t].flags ^ lib.classes[t].flags) & INTERFACE:
+        elif (external[t] ^ lib.classes[t].flags) & INTERFACE:
             status = "class/interface mismatch"
         elif not lib.classes[t].flags & VIS_PUBLIC:
             status = "review access"
         result["types"].append([status, t])
     for name, refs, field in [
         ("methods", src.calls, False),
+        ("injected_methods", injected, False),
         ("fields", src.used_fields, True),
     ]:
         result[name] = []
@@ -167,7 +175,15 @@ def collect(src, lib, api):
     return result
 
 
-ABI_KEYS = ("types", "methods", "fields", "inherited", "callbacks", "resource_fields")
+ABI_KEYS = (
+    "types",
+    "methods",
+    "injected_methods",
+    "fields",
+    "inherited",
+    "callbacks",
+    "resource_fields",
+)
 
 
 def incompatible(report, extra=None):

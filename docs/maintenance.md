@@ -10,9 +10,11 @@ python3 -m lite preview local/game.apk
 ```
 
 - `deps --shrink` 生成 R8 依赖包。单独运行 `deps` 可生成 D8 基线 `candidate.zip`。
-- `verify --extended` 将依赖、入口和资源检查写入 `out/reports/`。原包中待移除的引用与成品残留分开统计。
-- `strip` 生成 `lite.zip` 和 `lite.json`。修改游戏规则后重新执行这一步。
+- `verify --extended` 将依赖、入口和资源检查写入 `out/reports/`。检查 R8 产物时显式指定 `--candidate out/shrunk.zip`，默认检查 D8 基线。
+- `strip` 核对包名与版本后生成 `lite.zip` 和 `lite.json`，可单独处理缺少原生库的样本。
 - `preview` 核验工具版本及输入摘要后打包。使用 `--out` 时与 `strip` 指定同一目录。
+
+`verify` 报告中的 `pending_calls` 来自待裁剪的原包。检查成品时看 `lite.json` 的 `pending_game_calls` 和 `pending_game_types`，两者应为零。
 
 ## 维护位置
 
@@ -22,7 +24,8 @@ python3 -m lite preview local/game.apk
 | [lite/analysis](../lite/analysis/) | 核对 DEX 引用、平台接口、资源映射和 APK 版本标记 |
 | [lite/game](../lite/game/) | 游戏代码裁剪、离线回调、HUD 和 JNI 检查 |
 | [ScenarioIcons.java](../lite/ScenarioIcons.java) | 剧本图标的本地解码和 Volley 加载，修改后需重新构建依赖包 |
-| [apk](../apk/) | 目标版本、清单、文件清理和原生库处理 |
+| [preview.py](../lite/preview.py) | 目标版本、原包校验和 APK 打包 |
+| [apk](../apk/) | 清单、文件清理和原生库处理 |
 
 构建从 `META-INF/*.version` 读取可识别的版本，差异记录在 `lite.json` 的 `dependency_versions`。下载以锁文件为准。调整依赖后对比 D8 和 R8 的检查结果。
 

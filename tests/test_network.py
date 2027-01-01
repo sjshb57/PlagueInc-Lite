@@ -1,17 +1,19 @@
 import unittest
 from collections import Counter
 
-from lite.analysis.dex import Index
+from lite.analysis.abi import collect, incompatible
+from lite.analysis.dex import Class, Index
 from lite.game.checks import verify_calls
 from lite.game.network import (
     CALLBACK,
+    ICON_METHODS,
     LOAD_ICON,
     POST,
     RESPONSE,
     SCENARIO,
     popup_listeners,
 )
-from lite.game.targets import GAME, MAIN, pending
+from lite.game.targets import GAME, ICONS, MAIN, pending
 from tests.smali import edit, method
 
 
@@ -50,6 +52,26 @@ class NetworkTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Lost game call"):
             verify_calls(Counter([(MAIN, "other", "()V", *call)]), Counter())
 
+    def test_icon_helper_is_required_before_rewriting(self):
+        src, lib = Index(), Index()
+        src.classes[SCENARIO] = Class(1, "", ())
+        src.classes["LApi;"] = lib.classes["LApi;"] = Class(
+            1, "", (), {("run", "()V"): 1}
+        )
+        src.targets.add("LApi;")
+        src.calls.add(("LApi;", "run", "()V", 0))
+        self.assertTrue(incompatible(collect(src, lib, {})))
+        helper = Class(1, "", (), dict.fromkeys(ICON_METHODS.items(), 9))
+        lib.classes[ICONS] = helper
+        self.assertFalse(incompatible(collect(src, lib, {})))
+        for key in ICON_METHODS.items():
+            with self.subTest(method=key):
+                del helper.methods[key]
+                self.assertTrue(incompatible(collect(src, lib, {})))
+                helper.methods[key] = 1
+                self.assertTrue(incompatible(collect(src, lib, {})))
+                helper.methods[key] = 9
+
     def test_icon_paths_and_unexpected_side_effects(self):
         picasso = "Lcom/squareup/picasso/Picasso;"
         request = "Lcom/squareup/picasso/RequestCreator;"
@@ -74,7 +96,12 @@ class NetworkTest(unittest.TestCase):
         self.assertNotIn("picasso", out)
         self.assertLess(out.index("->clear("), out.index("->loadUrl("))
         self.assertLess(out.index("ImageCache;"), out.index("->loadFile("))
-        for extra in (":branch", "invoke-static {}, LOther;->sideEffect()V"):
+        for extra in (
+            ":branch",
+            "invoke-static {}, LOther;->sideEffect()V",
+            "invoke-static {v1}, LOther;->save(Ljava/io/File;)V",
+            "invoke-virtual {v1}, Ljava/io/File;->delete()Z",
+        ):
             with (
                 self.subTest(extra=extra),
                 self.assertRaisesRegex(ValueError, "binding"),

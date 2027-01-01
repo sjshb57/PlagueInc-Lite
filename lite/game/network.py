@@ -1,13 +1,19 @@
 """Remove automatic server comms while keeping the scenario transport."""
 
 from .smali import position, registers, remove_sequence
-from .targets import COMMS, GAME, ICONS, MAIN
+from .targets import COMMS, GAME, ICONS, MAIN, PICASSO, TRANSFORM
 
 CALLBACK = GAME + "NdemicComms$OnDataAvailable;"
 RESPONSE = ("onResponse", "(Lcom/android/volley/VolleyError;Lorg/json/JSONObject;)V")
 POST = ("SendPostRequest", "(Ljava/lang/String;Ljava/lang/String;)V")
 SCENARIO = GAME + "ScenarioUtils;"
-LOAD_ICON = "loadIcon(Ljava/lang/String;Landroid/widget/ImageView;)V"
+ICON_SIGNATURE = "(Ljava/lang/String;Landroid/widget/ImageView;)V"
+LOAD_ICON = "loadIcon" + ICON_SIGNATURE
+ICON_METHODS = {
+    "clear": "(Landroid/widget/ImageView;)V",
+    "loadUrl": ICON_SIGNATURE,
+    "loadFile": ICON_SIGNATURE,
+}
 
 
 def popup_listeners(src):
@@ -38,13 +44,30 @@ def remove_comms(lines):
     )
 
 
+def icon_operation(op):
+    if op.startswith("move-result-object "):
+        return True
+    if op.startswith("new-instance "):
+        return op.partition(", ")[2] in (TRANSFORM, "Ljava/io/File;")
+    return op.startswith("invoke-") and op.partition("}, ")[2].startswith(
+        (
+            PICASSO + "Picasso;->get(",
+            PICASSO + "Picasso;->load(",
+            PICASSO + "RequestCreator;->transform(",
+            PICASSO + "RequestCreator;->into(",
+            TRANSFORM + "-><init>(",
+            "Ljava/io/File;-><init>(",
+        )
+    )
+
+
 def load_icon(lines):
     # Keep the game's path lookup, visibility and built-in ImageCache branch.
     lookup = position(lines, "jni/Scenarios;->getIcon(")
     if lines[lookup + 1] != "move-result-object p0":
         raise ValueError("Unexpected scenario icon path register")
     lines.insert(
-        lookup + 2, f"invoke-static {{p1}}, {ICONS}->clear(Landroid/widget/ImageView;)V"
+        lookup + 2, f"invoke-static {{p1}}, {ICONS}->clear{ICON_METHODS['clear']}"
     )
     for kind, loader in (
         ("Ljava/lang/String;", "loadUrl"),
@@ -58,25 +81,13 @@ def load_icon(lines):
         source = (
             i if loader == "loadUrl" else position(lines, "Ljava/io/File;-><init>(")
         )
-        allowed = (
-            "Lcom/squareup/picasso/",
-            GAME + "RoundedCornerTransform;",
-            "Ljava/io/File;",
-        )
         if (
             not start < source <= i
             or registers(lines[source])[-1] != "p0"
             or registers(lines[end])[-1] != "p1"
-            or any(
-                not op.startswith("move-result-object ")
-                and not (
-                    op.startswith(("invoke-", "new-instance "))
-                    and any(t in op for t in allowed)
-                )
-                for op in lines[start:end]
-            )
+            or not all(map(icon_operation, lines[start : end + 1]))
         ):
             raise ValueError("Unexpected scenario icon binding")
         lines[start : end + 1] = [
-            f"invoke-static {{p0, p1}}, {ICONS}->{loader}(Ljava/lang/String;Landroid/widget/ImageView;)V"
+            f"invoke-static {{p0, p1}}, {ICONS}->{loader}{ICON_METHODS[loader]}"
         ]

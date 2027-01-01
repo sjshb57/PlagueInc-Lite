@@ -25,6 +25,10 @@ class PreviewTest(unittest.TestCase):
                 src.writestr(name, b"sample")
         with self.assertRaisesRegex(ValueError, "libc"):
             check_target(apk)
+        with patch(
+            "lite.preview.xml_elements", return_value=iter([("manifest", attrs)])
+        ):
+            check_target(apk, require_native=False)
         with zipfile.ZipFile(apk, "a") as src:
             src.writestr(runtime, b"runtime")
         with patch(
@@ -108,7 +112,10 @@ class PreviewTest(unittest.TestCase):
             for name in [*removed, *changes, "classes.dex"]:
                 z.writestr(name, b"old")
             for name, data in kept.items():
-                z.writestr(name, data)
+                if name in ("resources.arsc", "res/layout/main.xml"):
+                    z.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+                else:
+                    z.writestr(name, data)
         with zipfile.ZipFile(payload, "w") as z:
             z.writestr("classes.dex", b"new")
         with zipfile.ZipFile(source) as src, zipfile.ZipFile(payload) as dex:
@@ -118,7 +125,15 @@ class PreviewTest(unittest.TestCase):
                 {n: z.read(n) for n in z.namelist()},
                 kept | changes | {"classes.dex": b"new"},
             )
+            self.assertEqual(
+                z.getinfo("resources.arsc").compress_type, zipfile.ZIP_STORED
+            )
+            self.assertEqual(
+                z.getinfo("res/layout/main.xml").compress_type, zipfile.ZIP_DEFLATED
+            )
             for entry in z.infolist():
+                if entry.compress_type != zipfile.ZIP_STORED:
+                    continue
                 pos = entry.header_offset
                 lengths = struct.unpack_from("<HH", output.getvalue(), pos + 26)
                 align = 16384 if entry.filename.endswith(".so") else 4

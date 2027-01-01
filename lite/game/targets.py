@@ -16,6 +16,8 @@ AD = GAME + "AdController;"
 CMP = GAME + "CmpController;"
 COMMS = GAME + "NdemicComms;"
 ICONS = "Llite/ScenarioIcons;"
+PICASSO = "Lcom/squareup/picasso/"
+TRANSFORM = GAME + "RoundedCornerTransform;"
 STATS = GAME + "Analytics;"
 ERROR = "Lcom/google/android/ump/FormError;"
 CRASH = GAME + "CrashReporting;"
@@ -35,7 +37,7 @@ REMOVED = {
         CRASH,
         COMMS,
         GAME + "VideoAdController;",
-        GAME + "RoundedCornerTransform;",
+        TRANSFORM,
     )
 }
 PLAY = (
@@ -47,7 +49,7 @@ PLAY = (
 )
 SEPARATE = (
     *PLAY,
-    "Lcom/squareup/picasso/",
+    PICASSO,
     "Lokhttp3/",
     "Lokio/",
     "Landroidx/exifinterface/",

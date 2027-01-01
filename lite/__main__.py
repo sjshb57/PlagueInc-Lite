@@ -63,6 +63,8 @@ def parse_args(argv):
 def run(args, stage):
     if args.command in ("build", "preview"):
         preview.check_target(args.apk)
+    elif args.command == "strip":
+        preview.check_target(args.apk, require_native=False)
     if args.command == "verify":
         return verify(
             args.apk, args.candidate, stage, full=args.extended, strict=args.strict

@@ -7,7 +7,7 @@ from lite.analysis.abi import FINAL, STATIC, SYNTHETIC, VIS_PRIVATE, VIS_PUBLIC,
 from lite.analysis.platform import host_platform
 
 from .main_bar import EDITS, HUD
-from .network import POST, RESPONSE, SCENARIO
+from .network import ICON_METHODS, POST, RESPONSE, SCENARIO
 from .offline import PURCHASE, SERVICES, SNAPSHOTS, SOCIAL
 from .targets import AD, CMP, GAME, HOST, ICONS, MAIN, TELEMETRY, is_r, pending
 
@@ -152,9 +152,7 @@ def check_callbacks(host):
     }
     for call in (
         (SCENARIO, "loadIcon", GAME + "ImageCache;", "getImage"),
-        (SCENARIO, "loadIcon", ICONS, "clear"),
-        (SCENARIO, "loadIcon", ICONS, "loadUrl"),
-        (SCENARIO, "loadIcon", ICONS, "loadFile"),
+        *((SCENARIO, "loadIcon", ICONS, name) for name in ICON_METHODS),
         (MAIN, "onCreate", GAME + "HttpManager;", "<init>"),
         *(
             (MAIN, name, GAME + "HttpManager;", name)
