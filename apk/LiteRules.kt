@@ -39,6 +39,8 @@ private val rootMetadata = setOf(
 )
 
 private val sdkMetadata = setOf(
+    "META-INF/androidx.exifinterface_exifinterface.version",
+    "META-INF/com.android.support_exifinterface.version",
     "META-INF/androidx.legacy_legacy-support-core-utils.version",
     "META-INF/androidx.profileinstaller_profileinstaller.version",
     "META-INF/androidx.privacysandbox.ads_ads-adservices.version",
@@ -50,7 +52,7 @@ private val sdkMetadata = setOf(
 
 internal fun discardFile(path: String): Boolean =
     path in rootMetadata || path in sdkMetadata ||
-        path.startsWith("com/") || path.startsWith("google/") ||
+        path.startsWith("com/") || path.startsWith("google/") || path.startsWith("okhttp3/") ||
         path.startsWith("assets/ad-viewer/") || path.startsWith("assets/audience_network/") ||
         (path.startsWith("META-INF/com/applovin/mediation/") && path.endsWith("/verification.properties"))
 
@@ -90,6 +92,7 @@ private val sdkPrefixes = listOf(
 )
 
 private val declarations = setOf(
+    "com.squareup.picasso.PicassoProvider",
     "androidx.profileinstaller.ProfileInstallReceiver",
     "androidx.room.MultiInstanceInvalidationService", "android.ext.adservices",
     "com.amazon.privacypass", "applovin.sdk.key",

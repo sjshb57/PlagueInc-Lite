@@ -2,7 +2,7 @@
 
 import re
 
-from . import offline
+from . import network, offline
 from .main_bar import EDITS
 from .smali import (
     METHOD,
@@ -17,9 +17,11 @@ from .smali import (
 from .targets import (
     AD,
     CMP,
+    COMMS,
     CRASH,
     ERROR,
     GAME,
+    MAIN,
     NAV,
     PLAY,
     REWARD,
@@ -57,6 +59,7 @@ def main_activity(sig, lines):
             CMP + "-><init>(Landroid/app/Activity;)V",
             "->cmpConsent:" + CMP,
         )
+        network.remove_comms(lines)
         init = lines[
             position(
                 lines, STATS + "-><init>(Landroid/content/Context;Ljava/lang/String;)V"
@@ -250,7 +253,7 @@ def menu(owner, sig, lines):
 
 
 def check_uid(text):
-    """Mission uploads must still use the same unmodified UID."""
+    """Keep the native mission registration independent of Analytics."""
     methods = {m[1]: ops(m[2]) for m in METHOD.finditer(text)}
     ctor = methods["<init>(Landroid/content/Context;Ljava/lang/String;)V"]
     getter = methods["GetUid()Ljava/lang/String;"]
@@ -316,15 +319,21 @@ def rewrite(t, text, counts):
         return None
     owner = t.removeprefix(GAME)[:-1]
     if (
-        ".implements " + CMP[:-1] + "$OnError;" in text
+        any(
+            ".implements " + iface in text
+            for iface in (CMP[:-1] + "$OnError;", network.CALLBACK)
+        )
         and "synthetic " in text.splitlines()[0]
     ):
         return None
     if owner == "PlagueApplication":
         text = application(text)
     if owner == "MainActivity":
+        text = text.replace(".implements " + network.CALLBACK, "")
         text = re.sub(
-            r"(?m)^\.field .*:(?:" + "|".join(map(re.escape, (AD, CMP, STATS))) + r")$",
+            r"(?m)^\.field .*:(?:"
+            + "|".join(map(re.escape, (AD, CMP, COMMS, STATS)))
+            + r")$",
             "",
             text,
         )
@@ -359,6 +368,19 @@ def rewrite(t, text, counts):
             p in sig for p in PLAY
         ):
             return ""
+        if t == MAIN:
+            if sig == "".join(network.POST):
+                return body(m, [".locals 0", "return-void"])
+            if (
+                sig == "".join(network.RESPONSE)
+                or sig.startswith("lambda$onResponse$")
+                or (sig.startswith("$r8$lambda$") and "->lambda$onResponse$" in m[2])
+            ):
+                return ""
+        if t == network.SCENARIO and sig == network.LOAD_ICON:
+            lines = ops(m[2])
+            network.load_icon(lines)
+            return body(m, lines)
         edit = EDITS.get((owner, sig))
         if not edit and not any(token in m[0] for token in EDIT_MARKERS):
             return m[0]

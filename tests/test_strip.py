@@ -165,12 +165,26 @@ class RuleTest(unittest.TestCase):
         self.assertIn("return-void", result)
 
     def test_mission_reuses_input_uid(self):
-        from lite.game.targets import CMP
+        from lite.game.targets import CMP, COMMS
+
+        listener = MAIN[:-1] + "$$ExternalSyntheticLambda42;"
 
         code = [
             "new-instance v1, " + CMP,
             "invoke-direct {v1, p0}, " + CMP + "-><init>(Landroid/app/Activity;)V",
             "iput-object v1, p0, " + MAIN + "->cmpConsent:" + CMP,
+            "new-instance v1, " + COMMS,
+            "invoke-direct {v1, p0, v6}, "
+            + COMMS
+            + "-><init>(Landroid/content/Context;Ljava/lang/String;)V",
+            "iput-object v1, p0, " + MAIN + "->comms:" + COMMS,
+            "new-instance v2, " + listener,
+            "invoke-direct {v2, p0}, " + listener + "-><init>(" + MAIN + ")V",
+            "invoke-virtual {v1, v2}, "
+            + COMMS
+            + "->addCallback("
+            + GAME
+            + "NdemicComms$OnDataAvailable;)V",
             "new-instance v2, " + STATS,
             "invoke-virtual {p0}, "
             + MAIN
@@ -193,6 +207,8 @@ class RuleTest(unittest.TestCase):
             main_activity(sig, [*code[:-1], "const/4 v6, 0x0", code[-1]])
         main_activity(sig, code)
         self.assertIn("{p0, v6}", code[0])
+        self.assertNotIn("NdemicComms", "".join(code))
+        self.assertNotIn(listener, "".join(code))
 
     def test_outbreak_keeps_purchase_without_reward(self):
         owner = "menu/LoadoutMenu$ThreeButton"

@@ -1,6 +1,6 @@
 # 构建与维护
 
-常规构建见 [README](../README.md#构建)。仅修改游戏代码时，可复用同一原包和依赖配置生成的 `shrunk.zip`，直接执行最后两步。
+常规构建见 [README](../README.md#构建)。仅修改游戏 smali 处理规则时，可复用同一原包和依赖配置生成的 `shrunk.zip`，直接执行最后两步。
 
 ```sh
 python3 -m lite deps --shrink local/game.apk
@@ -21,6 +21,7 @@ python3 -m lite preview local/game.apk
 | [config](../config/) | 依赖版本、SHA-256 和 R8 保留规则 |
 | [lite/analysis](../lite/analysis/) | 核对 DEX 引用、平台接口、资源映射和 APK 版本标记 |
 | [lite/game](../lite/game/) | 游戏代码裁剪、离线回调、HUD 和 JNI 检查 |
+| [ScenarioIcons.java](../lite/ScenarioIcons.java) | 剧本图标的本地解码和 Volley 加载，修改后需重新构建依赖包 |
 | [apk](../apk/) | 目标版本、清单、文件清理和原生库处理 |
 
 构建从 `META-INF/*.version` 读取可识别的版本，差异记录在 `lite.json` 的 `dependency_versions`。下载以锁文件为准。调整依赖后对比 D8 和 R8 的检查结果。
@@ -34,4 +35,4 @@ python3 -m tests.check_tools
 
 横幅由 `Localization.setPremiumUpgradeBanner()` 隐藏。主栏由 `Hud.setMainBarUI()` 选择布局，`updateMainBar()` 按实际状态更新计数。
 
-用完整原包比对 `resources.arsc` 和 `res/`。签名后实测冷启动、普通和解药模式主栏、游戏结算、存档读写、设置及帮助中心。
+用完整原包比对 `resources.arsc` 和 `res/`。签名后实测冷启动、普通和解药模式主栏、游戏结算、存档读写、设置及帮助中心。检查剧本列表快速滚动、离线图标、下载和取消。

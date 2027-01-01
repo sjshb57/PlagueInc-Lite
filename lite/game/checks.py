@@ -7,8 +7,9 @@ from lite.analysis.abi import FINAL, STATIC, SYNTHETIC, VIS_PRIVATE, VIS_PUBLIC,
 from lite.analysis.platform import host_platform
 
 from .main_bar import EDITS, HUD
+from .network import POST, RESPONSE, SCENARIO
 from .offline import PURCHASE, SERVICES, SNAPSHOTS, SOCIAL
-from .targets import AD, CMP, GAME, HOST, MAIN, TELEMETRY, is_r, pending
+from .targets import AD, CMP, GAME, HOST, ICONS, MAIN, TELEMETRY, is_r, pending
 
 
 def native_methods(index):
@@ -74,7 +75,19 @@ def verify_calls(before, after):
     }
     redirects = Counter()
     for site, count in (before - after).items():
-        owner, method, _, t, m, sig, _ = site
+        owner, method, descriptor, t, m, sig, _ = site
+        if owner == MAIN:
+            if (
+                (method, descriptor) == RESPONSE
+                and t == GAME + "jni/Main;"
+                and m == "onServerCommsReceived"
+            ):
+                continue
+            if method.startswith("lambda$onResponse$") and (
+                (t == GAME + "jni/Main;" and m == "Click")
+                or (t == MAIN and m.startswith("safedk_MainActivity_startActivity_"))
+            ):
+                continue
         if m.startswith("safedk_") and "_startActivity" in m:
             if (
                 owner == SOCIAL
@@ -115,7 +128,11 @@ def check_edits(host):
 
 
 def check_activity(src, host):
-    removed = {("getAdController", "()" + AD), ("getConsentController", "()" + CMP)}
+    removed = {
+        RESPONSE,
+        ("getAdController", "()" + AD),
+        ("getConsentController", "()" + CMP),
+    }
     for key, flags in src.classes[MAIN].methods.items():
         name, sig = key
         if (
@@ -134,6 +151,15 @@ def check_callbacks(host):
         (owner, method, t, name) for owner, method, _, t, name, _, _ in host.host_calls
     }
     for call in (
+        (SCENARIO, "loadIcon", GAME + "ImageCache;", "getImage"),
+        (SCENARIO, "loadIcon", ICONS, "clear"),
+        (SCENARIO, "loadIcon", ICONS, "loadUrl"),
+        (SCENARIO, "loadIcon", ICONS, "loadFile"),
+        (MAIN, "onCreate", GAME + "HttpManager;", "<init>"),
+        *(
+            (MAIN, name, GAME + "HttpManager;", name)
+            for name in ("httpGet", "httpPost", "httpGetFile", "httpCancel")
+        ),
         (SOCIAL, "signInInteractive", SOCIAL, "onDisconnected"),
         (SOCIAL, "onDisconnected", GAME + "jni/Social;", "setSignedIn"),
         (PURCHASE, "purchase", PURCHASE, "failPendingRequest"),
@@ -225,6 +251,13 @@ def check_host(src, host, lib, api, kept, unused):
         raise ValueError("Unresolved host types: " + str(sorted(unknown)[:5]))
     check_members(host, combined)
     check_inheritance(host, lib.classes, combined)
+    if (
+        POST not in src.classes[MAIN].methods
+        or host.classes[MAIN].methods.get(POST) != src.classes[MAIN].methods[POST]
+        or RESPONSE in host.classes[MAIN].methods
+        or any(site[0] == MAIN and site[1:3] == POST for site in host.host_calls)
+    ):
+        raise ValueError("Unexpected mission or server callback")
     check_activity(src, host)
     check_callbacks(host)
     verify_calls(src.host_calls, host.host_calls)

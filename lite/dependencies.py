@@ -1,5 +1,6 @@
 """Compile the D8 baseline or shrink dependencies with R8."""
 
+import os
 import re
 import subprocess
 import tempfile
@@ -51,6 +52,28 @@ def unpack(artifacts, tmp, shrink):
     return jars, configs
 
 
+def compile_icons(tmp, jars):
+    (volley,) = (jar for jar in jars if jar.name.startswith("volley-"))
+    classes = tmp / "icons"
+    classes.mkdir()
+    subprocess.run(
+        [
+            "java",
+            "-m",
+            "jdk.compiler/com.sun.tools.javac.Main",
+            "-proc:none",
+            "-g:none",
+            "-cp",
+            os.pathsep.join(map(str, [tmp / "android.jar", volley])),
+            "-d",
+            classes,
+            Path(__file__).with_name("ScenarioIcons.java"),
+        ],
+        check=True,
+    )
+    return sorted(classes.rglob("*.class"))
+
+
 def build(destination, src=None, api=None):
     artifacts = modules()
     (compiler,) = [a for a in artifacts if a.name.startswith("r8-")]
@@ -80,6 +103,7 @@ def build(destination, src=None, api=None):
             lib = tmp / Path(name).name
             lib.write_bytes(sdk_file(COMPILE_API if shrink else MIN_API, name))
             cmd.extend(["--lib", lib])
+        jars.extend(compile_icons(tmp, jars))
         if shrink:
             cmd.append("--no-data-resources")
             headers, _ = unpack(modules("classpath.lock"), tmp, False)

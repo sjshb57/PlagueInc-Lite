@@ -15,8 +15,9 @@ python3 -m lite build local/game.apk
 ## 默认处理
 
 - 移除广告、统计、崩溃上报、Google Play 服务和 Billing，隐藏升级横幅、Google 登录和恢复入口。
+- 关闭启动公告请求和任务成绩上传，不再获取全球成绩百分位。保留自定义剧本浏览、下载及帮助中心反馈。
 - 使用 R8 裁剪依赖，保留类名，清除 DEX 行号和未使用的游戏资源常量。
-- 清理清单和 SDK 文件，解除游戏主库对 Sentry 的依赖。删除根目录 `com/`、`google/` 和广告目录 `assets/ad-viewer/`、`assets/audience_network/`。
+- 清理清单和 SDK 文件，解除游戏主库对 Sentry 的依赖。删除根目录 `com/`、`google/`、`okhttp3/` 和广告目录 `assets/ad-viewer/`、`assets/audience_network/`。
 - 原样复制 `resources.arsc`、`res/` 和其他游戏素材，不重编资源 XML。
 
 Google 登录、云存档、在线成就、排行榜、购买和恢复购买不可用。Play 年龄信号走游戏原有的服务不可用分支。本地 `PurchaseManager.isPremium()` 固定返回 `true`，不生成交易记录或广告奖励。

@@ -14,6 +14,8 @@ NAV = GAME + "menu/NavigationHandler;"
 MAIN = GAME + "MainActivity;"
 AD = GAME + "AdController;"
 CMP = GAME + "CmpController;"
+COMMS = GAME + "NdemicComms;"
+ICONS = "Llite/ScenarioIcons;"
 STATS = GAME + "Analytics;"
 ERROR = "Lcom/google/android/ump/FormError;"
 CRASH = GAME + "CrashReporting;"
@@ -24,7 +26,18 @@ TELEMETRY = (
     GAME + "jni/GameSetup;->bonusPopupAnalytics(",
 )
 
-REMOVED = {name[:-1] for name in (AD, CMP, STATS, CRASH, GAME + "VideoAdController;")}
+REMOVED = {
+    name[:-1]
+    for name in (
+        AD,
+        CMP,
+        STATS,
+        CRASH,
+        COMMS,
+        GAME + "VideoAdController;",
+        GAME + "RoundedCornerTransform;",
+    )
+}
 PLAY = (
     "Lcom/android/billingclient/",
     "Lcom/google/android/gms/",
@@ -34,6 +47,10 @@ PLAY = (
 )
 SEPARATE = (
     *PLAY,
+    "Lcom/squareup/picasso/",
+    "Lokhttp3/",
+    "Lokio/",
+    "Landroidx/exifinterface/",
     "Lcom/applovin/",
     "Lcom/safedk/",
     "Lio/sentry/",

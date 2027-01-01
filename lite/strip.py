@@ -14,6 +14,7 @@ from lite.analysis.abi import incompatible
 from lite.analysis.dex import Index
 from lite.archives import dex_names, write_dex
 from lite.game.checks import check_host
+from lite.game.network import popup_listeners
 from lite.game.rules import rewrite
 from lite.game.targets import GAME, HELPERS, HOST, is_game, is_r, pending
 from lite.inputs import MIN_API, modules, sha256
@@ -77,7 +78,7 @@ def trim_constants(text, names):
     )
 
 
-def patch(folder, wanted, counts, unused):
+def patch(folder, wanted, counts, unused, removed):
     seen, kept = set(), set()
     for path in sorted(folder.rglob("*.smali")):
         source = path.read_text(encoding="utf8")
@@ -86,7 +87,9 @@ def patch(folder, wanted, counts, unused):
             raise ValueError("Unexpected class " + t)
         seen.add(t)
         try:
-            if t in unused:
+            if t in removed:
+                output = None
+            elif t in unused:
                 output = trim_constants(source, unused[t])
             else:
                 output = rewrite(t, source, counts) if t.startswith(HOST) else source
@@ -143,7 +146,7 @@ def build(apk, candidate, out, src, lib, api):
         folder = disassemble(apk, src, wanted, tmp, cp)
         unused = unused_constants(src, lib)
         counts["unused_resource_constants"] = sum(map(len, unused.values()))
-        kept = patch(folder, wanted, counts, unused)
+        kept = patch(folder, wanted, counts, unused, popup_listeners(src))
         dex = tmp / "classes.dex"
         run("smali", cp, "a", "-j", "1", "--api", str(MIN_API), "-o", dex, folder)
         combine(candidate, dex, result, cp)

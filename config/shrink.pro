@@ -1,5 +1,6 @@
 -dontobfuscate
 -keepattributes *Annotation*,InnerClasses,EnclosingMethod,Signature,Exceptions
+-keep class lite.ScenarioIcons { public static <methods>; }
 
 -keep class * extends android.app.Activity { *; }
 -keep class * extends android.app.Service { *; }
