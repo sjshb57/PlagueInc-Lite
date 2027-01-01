@@ -4,13 +4,53 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from lite import __version__
 from lite.inputs import sha256
-from lite.preview import GAME_LIB, MANIFEST, assemble, check_input
+from lite.preview import GAME_LIB, MANIFEST, assemble, check_input, check_target
 
 
 class PreviewTest(unittest.TestCase):
+    def test_target_package_version_and_architecture(self):
+        apk = io.BytesIO()
+        runtime = "lib/arm64-v8a/libc++_shared.so"
+        attrs = {
+            "package": "com.miniclip.plagueinc",
+            "versionName": "1.28.3",
+            "versionCode": 185279581,
+        }
+        with zipfile.ZipFile(apk, "w") as src:
+            for name in (MANIFEST, GAME_LIB, "resources.arsc"):
+                src.writestr(name, b"sample")
+        with self.assertRaisesRegex(ValueError, "libc"):
+            check_target(apk)
+        with zipfile.ZipFile(apk, "a") as src:
+            src.writestr(runtime, b"runtime")
+        with patch(
+            "lite.preview.xml_elements", return_value=iter([("manifest", attrs)])
+        ):
+            check_target(apk)
+        for key, value in (
+            ("package", "example"),
+            ("versionName", "1.28.4"),
+            ("versionCode", 1),
+            ("versionCodeMajor", 1),
+        ):
+            with (
+                self.subTest(key=key),
+                patch(
+                    "lite.preview.xml_elements",
+                    return_value=iter([("manifest", attrs | {key: value})]),
+                ),
+                self.assertRaisesRegex(ValueError, "Expected"),
+            ):
+                check_target(apk)
+        with zipfile.ZipFile(apk, "a") as src:
+            src.writestr("lib/x86/libPlagueIncAndroidNative.so", b"wrong")
+        with self.assertRaisesRegex(ValueError, "arm64"):
+            check_target(apk)
+
     def test_reject_stale_pair(self):
         with tempfile.TemporaryDirectory() as tmp:
             apk, dex = Path(tmp) / "input", Path(tmp) / "payload"

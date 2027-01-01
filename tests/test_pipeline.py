@@ -110,6 +110,7 @@ class PipelineTest(unittest.TestCase):
             out = Path(folder)
             (out / "shrunk.zip").write_bytes(b"stale")
             with (
+                patch("lite.__main__.preview.check_target") as check_target,
                 patch("lite.__main__.Index.game") as game,
                 patch("lite.__main__.platform") as api,
                 patch("lite.__main__.dependencies.build") as deps,
@@ -117,6 +118,7 @@ class PipelineTest(unittest.TestCase):
                 patch("lite.__main__.preview.build") as preview,
             ):
                 execute(args)
+                check_target.assert_called_once_with(args.apk)
                 game.assert_called_once_with(args.apk)
                 api.assert_called_once_with()
                 candidate, src, sdk = deps.call_args.args

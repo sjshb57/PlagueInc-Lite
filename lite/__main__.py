@@ -61,6 +61,8 @@ def parse_args(argv):
 
 
 def run(args, stage):
+    if args.command in ("build", "preview"):
+        preview.check_target(args.apk)
     if args.command == "verify":
         return verify(
             args.apk, args.candidate, stage, full=args.extended, strict=args.strict

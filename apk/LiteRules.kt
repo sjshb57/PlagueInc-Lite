@@ -1,12 +1,3 @@
-private const val VERSION = "1.28.3"
-private const val VERSION_CODE = 185279581L
-
-internal fun checkTarget(packageName: String, version: String, code: Long) {
-    require(packageName == "com.miniclip.plagueinc" && version == VERSION && code == VERSION_CODE) {
-        "Expected Plague Inc. $VERSION ($VERSION_CODE) for arm64"
-    }
-}
-
 private const val ARM64 = "lib/arm64-v8a"
 internal const val GAME_LIB = "$ARM64/libPlagueIncAndroidNative.so"
 
@@ -15,13 +6,6 @@ internal val sdkLibraries = setOf(
     "apminsighta", "apminsightb", "applovin-native-crash-reporter",
     "buffer_pgl", "file_lock_pgl", "nms", "pglarmor", "tt_ugen_layout", "unitycoherencenative",
 ).mapTo(mutableSetOf()) { "$ARM64/lib$it.so" }
-
-internal fun checkLibraries(paths: Collection<String>) {
-    require(
-        paths.filter { it.endsWith("/libPlagueIncAndroidNative.so") } == listOf(GAME_LIB) &&
-            "$ARM64/libc++_shared.so" in paths
-    ) { "Requires a single APK with the arm64 game library and libc++_shared.so" }
-}
 
 private val rootMetadata = setOf(
     "DebugProbesKt.bin",

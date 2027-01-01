@@ -2,17 +2,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 fun main() {
-    val pkg = "com.miniclip.plagueinc"
-    checkTarget(pkg, "1.28.3", 185279581)
-    check(runCatching { checkTarget("com.example", "1.28.3", 185279581) }.isFailure)
-    check(runCatching { checkTarget(pkg, "1.28.3", 1) }.isFailure)
-    check(runCatching { checkTarget(pkg, "1.28.4", 185279581) }.isFailure)
-
     val runtime = "lib/arm64-v8a/libc++_shared.so"
     val required = listOf(GAME_LIB, runtime)
-    checkLibraries(required)
-    check(runCatching { checkLibraries(listOf(GAME_LIB)) }.isFailure)
-    check(runCatching { checkLibraries(required + "lib/x86/libPlagueIncAndroidNative.so") }.isFailure)
     check(runCatching { NativeSentry(ByteArray(0)) }.exceptionOrNull() is IllegalArgumentException)
     val truncated = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
         .putInt(0, 0x464c457f).putInt(4, 0x0102).putInt(16, 0xb70003)
@@ -62,5 +53,5 @@ fun main() {
     check(discard("application", "provider", "com.google.android.gms.games.provider.PlayGamesInitProvider"))
     check(discard("application", "activity", "com.google.android.play.agesignals.AgeSharingConsentWrapperActivity"))
     check(discard("queries", "package", "com.google.android.gms"))
-    println("APK target, manifest and native rules passed")
+    println("Manifest, archive and native rules passed")
 }

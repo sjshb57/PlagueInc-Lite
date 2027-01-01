@@ -3,12 +3,12 @@
 from collections import Counter
 from dataclasses import replace
 
-from lite.analysis.abi import STATIC, resolve
+from lite.analysis.abi import FINAL, STATIC, SYNTHETIC, VIS_PRIVATE, VIS_PUBLIC, resolve
 from lite.analysis.platform import host_platform
 
 from .main_bar import EDITS, HUD
 from .offline import PURCHASE, SERVICES, SNAPSHOTS, SOCIAL
-from .targets import GAME, HELPERS, HOST, MAIN, TELEMETRY, is_r, pending
+from .targets import AD, CMP, GAME, HOST, MAIN, TELEMETRY, is_r, pending
 
 
 def native_methods(index):
@@ -114,17 +114,22 @@ def check_edits(host):
             raise ValueError(f"Missing edit target: {owner}->{signature}")
 
 
-def check_callbacks(src, host):
-    for callback in (
-        ("sendAnalytics", "(Ljava/lang/String;Ljava/lang/String;I)V"),
-        ("refreshPurchases", "([Ljava/lang/String;)V"),
-        ("socialSignIn", "(Z)V"),
-        ("loadScores", "(Ljava/lang/String;I)V"),
-    ):
-        flags = src.classes[MAIN].methods.get(callback)
-        if flags is None or host.classes[MAIN].methods.get(callback) != flags:
-            raise ValueError("Missing native callback " + callback[0])
+def check_activity(src, host):
+    removed = {("getAdController", "()" + AD), ("getConsentController", "()" + CMP)}
+    for key, flags in src.classes[MAIN].methods.items():
+        name, sig = key
+        if (
+            not flags & VIS_PUBLIC
+            or flags & SYNTHETIC
+            or name.startswith("safedk_")
+            or key in removed
+        ):
+            continue
+        if host.classes[MAIN].methods.get(key) != flags:
+            raise ValueError(f"Changed MainActivity entry point: {name}{sig}")
 
+
+def check_callbacks(host):
     calls = {
         (owner, method, t, name) for owner, method, _, t, name, _, _ in host.host_calls
     }
@@ -136,6 +141,9 @@ def check_callbacks(src, host):
         (SNAPSHOTS, "synchronize", GAME + "Snapshots$OnSync;", "onSync"),
         (SOCIAL, "requestFriendScores", GAME + "jni/Scoreboard;", "requestFailure"),
         (SOCIAL, "requestTopScores", GAME + "jni/Scoreboard;", "requestFailure"),
+        (HUD, "updateMainBar", HUD, "setMainBarUI"),
+        (HUD, "updateMainBar", PURCHASE, "isPremium"),
+        (MAIN, "setMainBarUI", HUD, "setMainBarUI"),
         (HUD, "onFinishInflate", GAME + "Localization;", "setPremiumUpgradeBanner"),
         (
             GAME + "Localization;",
@@ -146,6 +154,33 @@ def check_callbacks(src, host):
     ):
         if call not in calls:
             raise ValueError(f"Missing game callback: {call}")
+
+
+def check_members(host, combined):
+    for field, refs in [(False, host.calls), (True, host.used_fields)]:
+        for t, m, s, mode in refs:
+            if (
+                not field
+                and t.startswith("[")
+                and (m, s, mode) == ("clone", "()Ljava/lang/Object;", 0)
+            ):
+                continue
+            owner, flags = resolve(combined, t, m, s, field)
+            if not owner or bool(flags & STATIC) != (mode if field else mode == 3):
+                raise ValueError(f"Unresolved host member: {t}->{m}{s}")
+
+
+def check_inheritance(host, library, combined):
+    # The game subclasses are outside R8's program inputs.
+    for t, cls in host.classes.items():
+        if cls.parent in library and library[cls.parent].flags & FINAL:
+            raise ValueError(f"{t} extends final class {cls.parent}")
+        for (name, sig), flags in cls.methods.items():
+            if name.startswith("<") or flags & (STATIC | VIS_PRIVATE):
+                continue
+            owner, base = resolve(combined, cls.parent, name, sig)
+            if owner in library and not base & VIS_PRIVATE and base & (STATIC | FINAL):
+                raise ValueError(f"{t} cannot override {owner}->{name}{sig}")
 
 
 def check_host(src, host, lib, api, kept, unused):
@@ -188,13 +223,9 @@ def check_host(src, host, lib, api, kept, unused):
     unknown = host.targets - combined.keys()
     if unknown:
         raise ValueError("Unresolved host types: " + str(sorted(unknown)[:5]))
-    for field, refs in [(False, host.calls), (True, host.used_fields)]:
-        for t, m, s, mode in refs:
-            if t not in host.classes and t not in HELPERS and t != "Landroid/util/Log;":
-                continue
-            owner, flags = resolve(combined, t, m, s, field)
-            if not owner or bool(flags & STATIC) != (mode if field else mode == 3):
-                raise ValueError(f"Unresolved host member: {t}->{m}{s}")
-    check_callbacks(src, host)
+    check_members(host, combined)
+    check_inheritance(host, lib.classes, combined)
+    check_activity(src, host)
+    check_callbacks(host)
     verify_calls(src.host_calls, host.host_calls)
     return len(native)

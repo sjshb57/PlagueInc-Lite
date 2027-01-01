@@ -80,7 +80,6 @@ def artifact(line):
                 "com.squareup.",
                 "org.",
                 "com.google.guava",
-                "javax.inject",
                 "io.github.",
                 "com.beust",
                 "com.google.code.findbugs",

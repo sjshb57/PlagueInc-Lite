@@ -85,10 +85,8 @@ def resource_names(data):
     return names
 
 
-def xml_entries(data, manifest=False):
+def xml_elements(data):
     strings = []
-    result = set()
-    package = ""
     for tag, size, node in chunks(data):
         if tag == 1:
             strings = pool(node)
@@ -99,10 +97,22 @@ def xml_entries(data, manifest=False):
         attrs = {}
         for i in range(count):
             off = size + start + i * stride
-            if node[off + 15] == 3:
-                key = struct.unpack_from("<I", node, off + 4)[0]
-                value = struct.unpack_from("<I", node, off + 16)[0]
-                attrs[strings[key]] = strings[value]
+            kind = node[off + 15]
+            if kind not in (3, 0x10, 0x11):
+                continue
+            key = strings[struct.unpack_from("<I", node, off + 4)[0]]
+            value = struct.unpack_from("<I", node, off + 16)[0]
+            if kind == 3:
+                attrs[key] = strings[value]
+            elif element == "manifest" and key in ("versionCode", "versionCodeMajor"):
+                attrs[key] = value
+        yield element, attrs
+
+
+def xml_entries(data, manifest=False):
+    result = set()
+    package = ""
+    for element, attrs in xml_elements(data):
         if not manifest:
             view = attrs.get("class", "") if element == "view" else element
             if "." in view and not view.startswith("android."):

@@ -9,7 +9,8 @@ from lite.analysis.dex import Class, Index
 from lite.analysis.instructions import styleable_arrays
 from lite.analysis.resources import chunks, linked_name
 from lite.dependencies import keep_rules
-from lite.game.targets import GAME, is_game
+from lite.game.checks import check_activity, check_inheritance, check_members
+from lite.game.targets import GAME, MAIN, is_game
 from lite.inputs import CONFIG, fetch
 
 
@@ -20,6 +21,39 @@ class AbiTest(unittest.TestCase):
         self.classes = {"LBase;": self.base, "LChild;": self.child}
         self.base.methods["request", "(I)Z"] = 1
         self.base.methods["<init>", "()V"] = 1
+
+    def test_linked_calls_include_platform_methods(self):
+        host = Index()
+        host.calls.add(("[I", "clone", "()Ljava/lang/Object;", 0))
+        host.calls.add(("LChild;", "request", "(I)Z", 0))
+        check_members(host, self.classes)
+        host.calls.add(("Landroid/view/View;", "missing", "()V", 0))
+        with self.assertRaisesRegex(ValueError, "Unresolved host member"):
+            check_members(host, self.classes)
+
+    def test_optimized_parent_stays_extensible(self):
+        host = Index()
+        host.classes["LChild;"] = self.child
+        self.child.methods["request", "(I)Z"] = 1
+        library = {"LBase;": self.base}
+        check_inheritance(host, library, self.classes)
+        self.base.methods["request", "(I)Z"] = 0x11
+        with self.assertRaisesRegex(ValueError, "cannot override"):
+            check_inheritance(host, library, self.classes)
+        self.base.flags = 0x11
+        with self.assertRaisesRegex(ValueError, "extends final"):
+            check_inheritance(host, library, self.classes)
+
+    def test_activity_entry_points_are_inferred_from_source(self):
+        source, host = Index(), Index()
+        source.classes[MAIN] = Class(
+            1, "", (), {("newCallback", "(Z)V"): 1, ("privateMethod", "()V"): 2}
+        )
+        host.classes[MAIN] = Class(1, "", (), {("newCallback", "(Z)V"): 1})
+        check_activity(source, host)
+        host.classes[MAIN].methods.clear()
+        with self.assertRaisesRegex(ValueError, "newCallback"):
+            check_activity(source, host)
 
     def test_parent_lookup(self):
         self.assertEqual(

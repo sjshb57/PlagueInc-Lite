@@ -22,9 +22,7 @@ fun main(args: Array<String>) {
     ZipFile(source).use { apk ->
         fun read(path: String) = apk.getInputStream(requireNotNull(apk.getEntry(path)) { "Missing $path" })
         val paths = apk.entries().asSequence().map { it.name }.toList()
-        checkLibraries(paths.filter { it.startsWith("lib/") })
         val manifest = read("AndroidManifest.xml").use { AndroidManifestBlock.load(it) }
-        checkTarget(manifest.packageName, manifest.versionName, manifest.versionCode.toLong())
         manifest.manifestElement.clean()
         manifest.applicationElement.removeAttributesWithId(0x010104ea) // android:extractNativeLibs
         manifest.refreshFull()

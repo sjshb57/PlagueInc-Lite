@@ -36,36 +36,6 @@ def premium_getter(lines):
     lines[1] = enabled
 
 
-def clear_bar_read(lines, label, field=None):
-    opcode = "if-nez " if field else "if-ne "
-    (branch,) = (
-        i
-        for i, line in enumerate(lines)
-        if line.startswith(opcode) and line.endswith(", " + label)
-    )
-    if field and f"{HUD}->{field}:" not in lines[branch + 1]:
-        raise ValueError("Unexpected HUD selector: " + field)
-    reg = lines[branch].removeprefix(opcode).split(", ")[-2]
-
-    # The death counter has an extra conditional before the widget selection.
-    i = branch - 1
-    while i > 0 and lines[i].startswith((":", "if-")):
-        i -= 1
-    source = lines[i]
-    if source.startswith(f"iget-boolean {reg}, ") and source.endswith(BAR_FLAG):
-        lines[i] = f"const/16 {reg}, 0x0"
-    elif source not in (f"const/16 {reg}, 0x0", f"const/4 {reg}, 0x0"):
-        raise ValueError("Unexpected showingAdsBar read")
-
-
-def update_main_bar(lines):
-    call = position(lines, HUD + "->setMainBarUI(Z)V")
-    clear_bar_read(lines, lines[call + 1])
-    for field in ("infectedText", "deadText"):
-        ad = position(lines, f"{HUD}->{field}Ads:")
-        clear_bar_read(lines, lines[ad - 1], field)
-
-
 def set_main_bar(lines):
     i = position(lines, GAME + "jni/World;->isCureModeActive()Z") + 1
     forced = "const/4 p1, 0x1"
@@ -93,6 +63,5 @@ EDITS = {
         "setPremiumUpgradeBanner(Landroid/content/Context;Landroid/widget/ImageView;)V",
     ): hide_banner,
     ("PurchaseManager", "isPremium()Z"): premium_getter,
-    ("widget/Hud", "updateMainBar()V"): update_main_bar,
     ("widget/Hud", "setMainBarUI(Z)V"): set_main_bar,
 }

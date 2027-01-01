@@ -1,6 +1,6 @@
 # 构建与维护
 
-常规构建见 [README](../README.md#构建)。排查问题时可按顺序单独执行各阶段。
+常规构建见 [README](../README.md#构建)。仅修改游戏代码时，可复用同一原包和依赖配置生成的 `shrunk.zip`，直接执行最后两步。
 
 ```sh
 python3 -m lite deps --shrink local/game.apk
@@ -31,5 +31,7 @@ python3 -m lite preview local/game.apk
 python3 -m unittest -v
 python3 -m tests.check_tools
 ```
+
+横幅由 `Localization.setPremiumUpgradeBanner()` 隐藏。主栏由 `Hud.setMainBarUI()` 选择布局，`updateMainBar()` 按实际状态更新计数。
 
 用完整原包比对 `resources.arsc` 和 `res/`。签名后实测冷启动、普通和解药模式主栏、游戏结算、存档读写、设置及帮助中心。

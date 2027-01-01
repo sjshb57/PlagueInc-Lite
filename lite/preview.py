@@ -13,16 +13,52 @@ from pathlib import Path
 
 from lite import __version__
 from lite.analysis.dex import Index
-from lite.analysis.resources import xml_entries
+from lite.analysis.resources import xml_elements, xml_entries
 from lite.archives import DEX, dex_names
 from lite.game.targets import pending
 from lite.inputs import ROOT, modules, pinned, sha256
 
+TARGET = ("com.miniclip.plagueinc", "1.28.3", 185279581)
 MANIFEST = "AndroidManifest.xml"
 GAME_LIB = "lib/arm64-v8a/libPlagueIncAndroidNative.so"
 SIGNATURE = re.compile(
     r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC)|SIG-[^/]+)", re.IGNORECASE
 )
+
+
+def check_target(apk):
+    with zipfile.ZipFile(apk) as src:
+        names = src.namelist()
+        if len(names) != len(set(names)):
+            raise ValueError("Duplicate APK entries")
+        for name in (
+            MANIFEST,
+            "resources.arsc",
+            GAME_LIB,
+            "lib/arm64-v8a/libc++_shared.so",
+        ):
+            if name not in names:
+                raise ValueError(f"Missing {name} in source APK")
+        if any(
+            n != GAME_LIB
+            and n.startswith("lib/")
+            and n.endswith("/libPlagueIncAndroidNative.so")
+            for n in names
+        ):
+            raise ValueError("Expected a single arm64 game library")
+        try:
+            tag, attrs = next(xml_elements(src.read(MANIFEST)))
+        except (StopIteration, IndexError, struct.error) as exc:
+            raise ValueError("Invalid AndroidManifest.xml") from exc
+        actual = (
+            attrs.get("package"),
+            attrs.get("versionName"),
+            attrs.get("versionCode"),
+        )
+        if tag != "manifest" or actual != TARGET or attrs.get("versionCodeMajor", 0):
+            raise ValueError(
+                f"Expected {TARGET[0]} {TARGET[1]} ({TARGET[2]}), got {actual}"
+            )
 
 
 def check_input(apk, dex, report):
@@ -42,9 +78,6 @@ def check_input(apk, dex, report):
 
 
 def prepare(apk, src, tmp, classes, cp):
-    names = src.namelist()
-    if len(names) != len(set(names)):
-        raise ValueError("Duplicate APK entries")
     subprocess.run(["java", "-cp", cp, "PreviewKt", apk, tmp], check=True)
     manifest = (tmp / MANIFEST).read_bytes()
     native = (tmp / Path(GAME_LIB).name).read_bytes()

@@ -3,7 +3,7 @@ from collections import Counter
 
 from lite.analysis.dex import Class, Index
 from lite.game.checks import check_edits
-from lite.game.main_bar import BAR_FLAG, EDITS, HUD, set_main_bar, update_main_bar
+from lite.game.main_bar import BAR_FLAG, EDITS, HUD, set_main_bar
 from lite.game.rules import rewrite
 from lite.game.targets import GAME
 from tests.test_strip import method
@@ -17,8 +17,8 @@ class MainBarTest(unittest.TestCase):
             name, descriptor = signature.split("(", 1)
             cls.methods[name, "(" + descriptor] = 1
         check_edits(host)
-        del host.classes[HUD].methods["updateMainBar", "()V"]
-        with self.assertRaisesRegex(ValueError, "Hud->updateMainBar"):
+        del host.classes[HUD].methods["setMainBarUI", "(Z)V"]
+        with self.assertRaisesRegex(ValueError, "Hud->setMainBarUI"):
             check_edits(host)
 
     def test_banner_only_changes_target_method(self):
@@ -66,40 +66,27 @@ class MainBarTest(unittest.TestCase):
                 Counter(),
             )
 
-    def test_layout_and_counter_reads_leave_country_alone(self):
-        read = "iget-boolean v7, v2, " + BAR_FLAG
+    def test_update_uses_actual_bar_state_for_initial_layout_and_counters(self):
+        read = f"iget-boolean v5, v0, {BAR_FLAG}"
         lines = [
             read,
-            "if-ne v3, v7, :done",
-            f"invoke-virtual {{v2, v3}}, {HUD}->setMainBarUI(Z)V",
+            "if-ne v4, v5, :done",
+            f"invoke-virtual {{v0, v1}}, {HUD}->setMainBarUI(Z)V",
             ":done",
-            read,
-            "if-nez v7, :country",
-            f"iget-object v7, v2, {HUD}->countryText:Landroid/widget/TextView;",
         ]
-        for field in ("infectedText", "deadText"):
-            lines.append(read)
-            if field == "deadText":
-                lines.extend(["if-nez v7, :test", "if-eqz v1, :end", ":test"])
+        for field in ("countryText", "infectedText", "deadText"):
             lines.extend(
                 [
-                    f"if-nez v7, :{field}",
-                    f"iget-object v7, v2, {HUD}->{field}:Landroid/widget/TextView;",
+                    read,
+                    f"if-nez v5, :{field}",
+                    f"iget-object v5, v0, {HUD}->{field}:Landroid/widget/TextView;",
                     "goto :end",
                     ":" + field,
-                    f"iget-object v7, v2, {HUD}->{field}Ads:Landroid/widget/TextView;",
+                    f"iget-object v5, v0, {HUD}->{field}Ads:Landroid/widget/TextView;",
                 ]
             )
-        original = lines.copy()
-        update_main_bar(lines)
-        self.assertEqual(lines[4], read)
-        self.assertEqual(lines.count("const/16 v7, 0x0"), 3)
-        again = lines.copy()
-        update_main_bar(again)
-        self.assertEqual(again, lines)
-        original[7] = "iget-boolean v7, v2, " + HUD + "->other:Z"
-        with self.assertRaisesRegex(ValueError, "showingAdsBar"):
-            update_main_bar(original)
+        source = method("updateMainBar()V", *lines, ":end", "return-void")
+        self.assertEqual(rewrite(HUD, source, Counter()), source)
 
     def test_cure_mode_result_survives_original_and_edited_inputs(self):
         call = f"invoke-static {{}}, {GAME}jni/World;->isCureModeActive()Z"

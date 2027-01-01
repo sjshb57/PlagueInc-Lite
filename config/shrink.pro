@@ -1,4 +1,3 @@
--dontoptimize
 -dontobfuscate
 -keepattributes *Annotation*,InnerClasses,EnclosingMethod,Signature,Exceptions
 
@@ -9,6 +8,8 @@
 -keep class * extends android.app.AppComponentFactory { *; }
 -keep class * implements androidx.startup.Initializer { *; }
 -keep class * extends android.view.View { public <init>(...); }
+# Avoid rewriting coroutine atomics to sun.misc.Unsafe.
+-keep,allowshrinking class kotlinx.coroutines.** { *; }
 -keep class * implements kotlinx.coroutines.internal.MainDispatcherFactory { *; }
 -keep class * implements kotlinx.coroutines.CoroutineExceptionHandler { *; }
 -keepclassmembers class * implements android.os.Parcelable {

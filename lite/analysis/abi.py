@@ -4,10 +4,13 @@ from lite.analysis.platform import host_platform
 from lite.game.targets import HOST, is_external, is_game, is_r, pending
 
 VIS_PUBLIC = 1
+VIS_PRIVATE = 2
 VIS_PROTECTED = 4
 STATIC = 8
+FINAL = 0x10
 INTERFACE = 0x200
 ABSTRACT = 0x400
+SYNTHETIC = 0x1000
 
 
 def walk(classes, root, parents=True):
