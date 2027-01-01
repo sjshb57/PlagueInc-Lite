@@ -70,9 +70,15 @@ def sdk_file(api, name="android.jar"):
         return z.read(entry)
 
 
-def artifact(line):
-    coord, digest = line.split()
-    group, name, version, kind = coord.split(":")
+def locked_modules(lock="modules.lock"):
+    for line in (CONFIG / lock).read_text().splitlines():
+        coord, digest = line.split()
+        group, name, version, kind = coord.split(":")
+        yield group, name, version, kind, digest
+
+
+def artifact(module):
+    group, name, version, kind, digest = module
     base = (
         "https://repo.maven.apache.org/maven2/"
         if group.startswith(
@@ -92,15 +98,10 @@ def artifact(line):
 
 
 def pinned(lock, name):
-    (line,) = (
-        line
-        for line in (CONFIG / lock).read_text().splitlines()
-        if line.split(":")[1] == name
-    )
-    return artifact(line)
+    (module,) = (entry for entry in locked_modules(lock) if entry[1] == name)
+    return artifact(module)
 
 
 def modules(lock="modules.lock"):
-    lines = (CONFIG / lock).read_text().splitlines()
     with ThreadPoolExecutor(5) as pool:
-        return list(pool.map(artifact, lines))
+        return list(pool.map(artifact, locked_modules(lock)))

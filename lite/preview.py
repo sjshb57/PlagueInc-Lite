@@ -94,14 +94,12 @@ def prepare(apk, src, tmp, classes, cp):
     native_count = sum(name.startswith("lib/") for name in removed)
     assets = sum(name.startswith("assets/") for name in removed)
     roots_removed = sum("/" not in name for name in removed)
-    directory_files = sum(
-        name.startswith(("com/", "google/", "okhttp3/")) for name in removed
-    )
-    metadata = len(removed) - native_count - assets - roots_removed - directory_files
+    metadata = sum(name.startswith("META-INF/") for name in removed)
+    directory_files = len(removed) - native_count - assets - roots_removed - metadata
     print(
         f"Removed {native_count} SDK libraries, {assets} ad asset entries "
         f"and {roots_removed} root files, plus {metadata} SDK metadata files "
-        f"and {directory_files} entries under com/, google/ or okhttp3/"
+        f"and {directory_files} other SDK directory entries"
     )
     return {MANIFEST: manifest, GAME_LIB: native}, removed
 

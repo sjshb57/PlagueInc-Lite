@@ -3,13 +3,8 @@ from collections import Counter
 
 from lite.game.checks import verify_calls
 from lite.game.offline import AGE, PURCHASE, SNAPSHOTS, SOCIAL, hide_buttons
-from lite.game.rules import rewrite
 from lite.game.targets import GAME, MAIN, is_external, pending
-from tests.test_strip import method
-
-
-def edit(owner, text):
-    return rewrite(owner, text, Counter())
+from tests.smali import edit, method
 
 
 class OfflineTest(unittest.TestCase):

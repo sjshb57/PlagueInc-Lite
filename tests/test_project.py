@@ -11,7 +11,7 @@ from lite.analysis.resources import chunks, linked_name
 from lite.dependencies import keep_rules
 from lite.game.checks import check_activity, check_inheritance, check_members
 from lite.game.targets import GAME, MAIN, is_game
-from lite.inputs import CONFIG, fetch
+from lite.inputs import fetch, locked_modules
 
 
 class AbiTest(unittest.TestCase):
@@ -63,23 +63,17 @@ class AbiTest(unittest.TestCase):
     def test_constructor_is_not_inherited(self):
         self.assertEqual(resolve(self.classes, "LChild;", "<init>", "()V"), ("", 0))
 
-    def test_return_type_must_match(self):
-        self.assertEqual(
-            member_status(self.classes, "LBase;", "request", "(I)V", 0)[0], "missing"
-        )
-
-    def test_static_mismatch(self):
-        self.assertEqual(
-            member_status(self.classes, "LBase;", "request", "(I)Z", 3)[0],
-            "static mismatch",
-        )
-
-    def test_nonpublic_method(self):
-        self.base.methods["request", "(I)Z"] = 2
-        self.assertEqual(
-            member_status(self.classes, "LBase;", "request", "(I)Z", 0)[0],
-            "review access",
-        )
+    def test_method_compatibility(self):
+        for sig, mode, flags, expected in (
+            ("(I)V", 0, 1, "missing"),
+            ("(I)Z", 3, 1, "static mismatch"),
+            ("(I)Z", 0, 2, "review access"),
+            ("(I)Z", 4, 1, "invoke kind mismatch"),
+        ):
+            with self.subTest(expected=expected):
+                self.base.methods["request", "(I)Z"] = flags
+                status, _ = member_status(self.classes, "LBase;", "request", sig, mode)
+                self.assertEqual(status, expected)
 
     def test_resource_field_signature(self):
         self.base.fields["test", "[I"] = 9
@@ -93,31 +87,24 @@ class AbiTest(unittest.TestCase):
         app.targets.add("LBase;")
         self.assertEqual(collect(app, lib, {})["types"], [["missing", "LBase;"]])
 
-    def test_missing_callback(self):
+    def test_callback_requires_both_declaration_and_implementation(self):
         app, lib = Index(), Index()
         impl = Class(1, "", ("LI;",))
-        cb = Class(0x601, "", ())
-        cb.methods["result", "()V"] = 0x401
-        app.classes[GAME + "Activity;"] = impl
-        app.classes["LI;"] = lib.classes["LI;"] = cb
+        key = ("result", "()V")
+        app.classes[MAIN] = impl
         app.targets.add("LI;")
+        app.classes["LI;"] = Class(0x601, "", (), {key: 0x401})
+        lib.classes["LI;"] = Class(0x601, "", (), {key: 0x401})
         self.assertEqual(collect(app, lib, {})["callbacks"][0][0], "review")
-        impl.methods["result", "()V"] = 1
+        impl.methods[key] = 1
         self.assertEqual(collect(app, lib, {})["callbacks"][0][0], "ok")
+        lib.classes["LI;"].methods.clear()
+        self.assertEqual(collect(app, lib, {})["callbacks"][0][0], "review")
 
     def test_no_gameplay_exclusion_by_prefix(self):
         self.assertFalse(is_game(GAME + "Analytics$$ExternalSyntheticLambda0;"))
         self.assertTrue(is_game(GAME + "jni/AnalyticsUnified;"))
         self.assertTrue(is_game(GAME + "AnalyticsSettings;"))
-
-    def test_removed_callback_is_detected(self):
-        app, lib = Index(), Index()
-        impl = Class(1, "", ("LI;",), {("run", "()V"): 1})
-        app.classes[GAME + "MainActivity;"] = impl
-        app.targets.add("LI;")
-        app.classes["LI;"] = Class(0x601, "", (), {("run", "()V"): 0x401})
-        lib.classes["LI;"] = Class(0x601, "", ())
-        self.assertEqual(collect(app, lib, {})["callbacks"][0][0], "review")
 
     def test_omitted_library_definition(self):
         app, lib = Index(), Index()
@@ -176,9 +163,7 @@ class BuildTest(unittest.TestCase):
     def test_lock_inputs_are_unambiguous(self):
         names = set()
         for lock in ("modules.lock", "classpath.lock", "tools.lock", "preview.lock"):
-            for line in (CONFIG / lock).read_text().splitlines():
-                coord, digest = line.split()
-                _, name, version, ext = coord.split(":")
+            for _, name, version, ext, digest in locked_modules(lock):
                 self.assertRegex(digest, r"^[0-9a-f]{64}$")
                 key = (name, version, ext)
                 self.assertNotIn(key, names)

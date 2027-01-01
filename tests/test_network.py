@@ -11,9 +11,8 @@ from lite.game.network import (
     SCENARIO,
     popup_listeners,
 )
-from lite.game.rules import rewrite
 from lite.game.targets import GAME, MAIN, pending
-from tests.test_strip import method
+from tests.smali import edit, method
 
 
 class NetworkTest(unittest.TestCase):
@@ -31,7 +30,7 @@ class NetworkTest(unittest.TestCase):
                 "return-void",
             )
         )
-        out = rewrite(MAIN, text, Counter())
+        out = edit(MAIN, text)
         self.assertIn("".join(POST), out)
         self.assertNotIn("openConnection", out)
         self.assertNotIn("onResponse(", out)
@@ -71,7 +70,7 @@ class NetworkTest(unittest.TestCase):
             end,
             "return-void",
         )
-        out = rewrite(SCENARIO, code, Counter())
+        out = edit(SCENARIO, code)
         self.assertNotIn("picasso", out)
         self.assertLess(out.index("->clear("), out.index("->loadUrl("))
         self.assertLess(out.index("ImageCache;"), out.index("->loadFile("))
@@ -80,4 +79,4 @@ class NetworkTest(unittest.TestCase):
                 self.subTest(extra=extra),
                 self.assertRaisesRegex(ValueError, "binding"),
             ):
-                rewrite(SCENARIO, code.replace(end, extra + "\n" + end), Counter())
+                edit(SCENARIO, code.replace(end, extra + "\n" + end))

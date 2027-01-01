@@ -78,7 +78,7 @@ def trim_constants(text, names):
     )
 
 
-def patch(folder, wanted, counts, unused, removed):
+def patch(folder, wanted, counts, unused):
     seen, kept = set(), set()
     for path in sorted(folder.rglob("*.smali")):
         source = path.read_text(encoding="utf8")
@@ -87,9 +87,7 @@ def patch(folder, wanted, counts, unused, removed):
             raise ValueError("Unexpected class " + t)
         seen.add(t)
         try:
-            if t in removed:
-                output = None
-            elif t in unused:
+            if t in unused:
                 output = trim_constants(source, unused[t])
             else:
                 output = rewrite(t, source, counts) if t.startswith(HOST) else source
@@ -136,7 +134,9 @@ def build(apk, candidate, out, src, lib, api):
         )
     resources = {t for t in lib.targets | src.targets if is_r(t) and t in src.classes}
     helpers = (src.targets & HELPERS & src.classes.keys()) - lib.classes.keys()
-    wanted = {t for t in src.classes if t.startswith(HOST)} | resources | helpers
+    host_types = {t for t in src.classes if t.startswith(HOST)}
+    game = {t for t in host_types if is_game(t)} - popup_listeners(src)
+    wanted = game | resources | helpers
     counts = Counter()
     cp = os.pathsep.join(map(str, modules("tools.lock")))
     result = out / "lite.zip"
@@ -146,7 +146,8 @@ def build(apk, candidate, out, src, lib, api):
         folder = disassemble(apk, src, wanted, tmp, cp)
         unused = unused_constants(src, lib)
         counts["unused_resource_constants"] = sum(map(len, unused.values()))
-        kept = patch(folder, wanted, counts, unused, popup_listeners(src))
+        counts["removed_classes"] = len(host_types - game)
+        kept = patch(folder, wanted, counts, unused)
         dex = tmp / "classes.dex"
         run("smali", cp, "a", "-j", "1", "--api", str(MIN_API), "-o", dex, folder)
         combine(candidate, dex, result, cp)

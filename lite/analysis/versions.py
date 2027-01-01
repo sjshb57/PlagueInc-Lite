@@ -3,7 +3,7 @@
 import re
 import zipfile
 
-from lite.inputs import CONFIG
+from lite.inputs import locked_modules
 
 
 def version_marker(group, name):
@@ -18,8 +18,7 @@ def dependency_versions(apk):
     detected, differences = {}, {}
     with zipfile.ZipFile(apk) as z:
         entries = set(z.namelist())
-        for line in (CONFIG / "modules.lock").read_text().splitlines():
-            group, name, locked, _ = line.split()[0].split(":")
+        for group, name, locked, _, _ in locked_modules():
             path = version_marker(group, name)
             if not path or path not in entries or z.getinfo(path).file_size > 4096:
                 continue

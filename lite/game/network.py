@@ -24,8 +24,8 @@ def popup_listeners(src):
 def remove_comms(lines):
     i = position(lines, COMMS + "->addCallback(")
     comms, callback = registers(lines[i])
-    listener = lines[i - 2].split(", ")[-1]
-    if i < 5 or not listener.startswith(MAIN[:-1] + "$$ExternalSyntheticLambda"):
+    listener = lines[i - 2].split(", ")[-1] if i >= 5 else ""
+    if not listener.startswith(MAIN[:-1] + "$$ExternalSyntheticLambda"):
         raise ValueError("Unknown server callback")
     remove_sequence(
         lines,

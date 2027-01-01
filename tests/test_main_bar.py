@@ -1,12 +1,10 @@
 import unittest
-from collections import Counter
 
 from lite.analysis.dex import Class, Index
 from lite.game.checks import check_edits
 from lite.game.main_bar import BAR_FLAG, EDITS, HUD, set_main_bar
-from lite.game.rules import rewrite
 from lite.game.targets import GAME
-from tests.test_strip import method
+from tests.smali import edit, method
 
 
 class MainBarTest(unittest.TestCase):
@@ -31,7 +29,7 @@ class MainBarTest(unittest.TestCase):
         )
         other = method("other()V", "return-void")
         owner = GAME + "Localization;"
-        output = rewrite(owner, banner + other, Counter())
+        output = edit(owner, banner + other)
         self.assertIn(signature, output)
         self.assertNotIn("setImageResource", output)
         self.assertIn("->setOnClickListener(", output)
@@ -39,13 +37,11 @@ class MainBarTest(unittest.TestCase):
         self.assertIn("const/16 v0, 0x8", output)
         self.assertIn("->setVisibility(I)V", output)
         self.assertEqual(
-            rewrite(
-                owner, method("static " + signature, "return-void") + other, Counter()
-            ),
+            edit(owner, method("static " + signature, "return-void") + other),
             output,
         )
         self.assertTrue(output.endswith(other))
-        self.assertEqual(rewrite(owner, output, Counter()), output)
+        self.assertEqual(edit(owner, output), output)
 
     def test_getter_edit_does_not_touch_writes(self):
         owner = GAME + "PurchaseManager;"
@@ -55,15 +51,14 @@ class MainBarTest(unittest.TestCase):
             "DebugPremium(Z)V", "iput-boolean p1, p0, " + field, "return-void"
         )
         getter = method(signature, "iget-boolean v0, p0, " + field, "return v0")
-        output = rewrite(owner, getter + setter, Counter())
+        output = edit(owner, getter + setter)
         self.assertIn("const/4 v0, 0x1", output)
         self.assertTrue(output.endswith(setter))
-        self.assertEqual(rewrite(owner, output, Counter()), output)
+        self.assertEqual(edit(owner, output), output)
         with self.assertRaisesRegex(ValueError, "getter"):
-            rewrite(
+            edit(
                 owner,
                 getter.replace("return v0", "not-int v0, v0\nreturn v0"),
-                Counter(),
             )
 
     def test_update_uses_actual_bar_state_for_initial_layout_and_counters(self):
@@ -86,7 +81,7 @@ class MainBarTest(unittest.TestCase):
                 ]
             )
         source = method("updateMainBar()V", *lines, ":end", "return-void")
-        self.assertEqual(rewrite(HUD, source, Counter()), source)
+        self.assertEqual(edit(HUD, source), source)
 
     def test_cure_mode_result_survives_original_and_edited_inputs(self):
         call = f"invoke-static {{}}, {GAME}jni/World;->isCureModeActive()Z"

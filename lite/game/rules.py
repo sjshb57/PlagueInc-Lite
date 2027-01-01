@@ -1,7 +1,5 @@
 """Game-side edits. Match method signatures and operations, never DEX offsets."""
 
-import re
-
 from . import network, offline
 from .main_bar import EDITS
 from .smali import (
@@ -28,9 +26,15 @@ from .targets import (
     SEPARATE,
     STATS,
     TELEMETRY,
-    is_game,
 )
 
+CONTROLLER_GETTERS = {"getAdController()" + AD, "getConsentController()" + CMP}
+REMOVED_METHODS = {
+    "MainActivity": {"".join(network.RESPONSE)},
+    "menu/SettingsMenu": {"ShowConsentForm()V"},
+    "menu/GenesMenu": {"showRewardAd()V", "showTryForFreePopup()V"},
+    "menu/CureInfoMenu": {"prepareAd(Landroid/view/View;)V"},
+}
 EDIT_MARKERS = (
     "safedk_",
     *PLAY,
@@ -51,6 +55,33 @@ EDIT_MARKERS = (
 )
 
 
+def remove_analytics(lines):
+    # The native mission handler still expects the local ID after Analytics is removed.
+    ctor = STATS + "-><init>(Landroid/content/Context;Ljava/lang/String;)V"
+    instance, context, uid = registers(lines[position(lines, ctor)])
+    handler = position(lines, "->setMissionPostHandler(")
+    activity, result = registers(lines[handler])
+    if (
+        uid in (instance, context)
+        or not lines[handler].startswith("invoke-static ")
+        or lines[handler - 1] != f"move-result-object {result}"
+    ):
+        raise ValueError("Review mission UID lifetime")
+    target = lines[handler].split("}, ")[1]
+    start = remove_sequence(
+        lines,
+        f"new-instance {instance}, {STATS}",
+        "->getApplicationContext()",
+        f"move-result-object {context}",
+        ctor,
+        "->analytics:" + STATS,
+        STATS + "->GetUid()",
+        f"move-result-object {result}",
+        lines[handler],
+    )
+    lines.insert(start, f"invoke-static {{{activity}, {uid}}}, " + target)
+
+
 def main_activity(sig, lines):
     if sig == "onCreate(Landroid/os/Bundle;)V":
         remove_sequence(
@@ -60,37 +91,7 @@ def main_activity(sig, lines):
             "->cmpConsent:" + CMP,
         )
         network.remove_comms(lines)
-        init = lines[
-            position(
-                lines, STATS + "-><init>(Landroid/content/Context;Ljava/lang/String;)V"
-            )
-        ]
-        instance, context, uid = registers(init)
-        getter = position(lines, STATS + "->GetUid()")
-        uid_result = lines[getter + 1].split()[-1]
-        start = remove_sequence(
-            lines,
-            allocation(lines, STATS),
-            "->getApplicationContext()",
-            "move-result-object ",
-            STATS + "-><init>(",
-            "->analytics:" + STATS,
-            STATS + "->GetUid()",
-            "move-result-object ",
-        )
-        i = position(lines, "->setMissionPostHandler(")
-        if (
-            i == start
-            and lines[i].startswith("invoke-static ")
-            and uid not in (instance, context)
-            and registers(lines[i])[-1] == uid_result
-        ):
-            activity, _ = registers(lines[i])
-            lines[i] = (
-                f"invoke-static {{{activity}, {uid}}}, " + lines[i].split("}, ")[1]
-            )
-        else:
-            raise ValueError("Review mission UID lifetime")
+        remove_analytics(lines)
     elif sig == "splashScreenComplete()V":
         remove_sequence(
             lines,
@@ -252,29 +253,6 @@ def menu(owner, sig, lines):
     navigation(lines)
 
 
-def check_uid(text):
-    """Keep the native mission registration independent of Analytics."""
-    methods = {m[1]: ops(m[2]) for m in METHOD.finditer(text)}
-    ctor = methods["<init>(Landroid/content/Context;Ljava/lang/String;)V"]
-    getter = methods["GetUid()Ljava/lang/String;"]
-    field = STATS + "->uid:Ljava/lang/String;"
-    store = position(ctor, field)
-    load = getter[position(getter, field)]
-    if (
-        ctor[store] != "iput-object p2, p0, " + field
-        or any(
-            re.search(r"\bp2\b", line)
-            for line in ctor[:store]
-            if not line.startswith(".")
-        )
-        or not load.startswith("iget-object ")
-        or not load.endswith(", p0, " + field)
-        or [line for line in getter if not line.startswith(".")]
-        != [load, "return-object " + load.split()[1].rstrip(",")]
-    ):
-        raise ValueError("Review analytics UID handling")
-
-
 def clean_calls(t, owner, lines, wrappers, counts):
     result = []
     for line in lines:
@@ -313,10 +291,6 @@ def clean_calls(t, owner, lines, wrappers, counts):
 
 
 def rewrite(t, text, counts):
-    if not is_game(t):
-        if t == STATS:
-            check_uid(text)
-        return None
     owner = t.removeprefix(GAME)[:-1]
     if (
         any(
@@ -328,14 +302,15 @@ def rewrite(t, text, counts):
         return None
     if owner == "PlagueApplication":
         text = application(text)
-    if owner == "MainActivity":
-        text = text.replace(".implements " + network.CALLBACK, "")
-        text = re.sub(
-            r"(?m)^\.field .*:(?:"
-            + "|".join(map(re.escape, (AD, CMP, COMMS, STATS)))
-            + r")$",
-            "",
-            text,
+    if t == MAIN:
+        text = "\n".join(
+            line
+            for line in text.split("\n")
+            if line != ".implements " + network.CALLBACK
+            and not (
+                line.startswith(".field ")
+                and line.partition(":")[2] in (AD, CMP, COMMS, STATS)
+            )
         )
     if owner == "Log":
         text = text.replace(
@@ -345,24 +320,13 @@ def rewrite(t, text, counts):
     if text is None:
         return None
     wrappers = launchers(text)
+    removed = REMOVED_METHODS.get(owner, ())
 
     def method(m):
         sig = m[1]
-        if sig in wrappers or sig in {
-            "getAdController()" + AD,
-            "getConsentController()" + CMP,
-        }:
+        if sig in wrappers or sig in CONTROLLER_GETTERS or sig in removed:
             return ""
-        if owner == "menu/SettingsMenu" and (
-            ERROR in sig or sig == "ShowConsentForm()V"
-        ):
-            return ""
-        if owner == "menu/GenesMenu" and sig in (
-            "showRewardAd()V",
-            "showTryForFreePopup()V",
-        ):
-            return ""
-        if owner == "menu/CureInfoMenu" and sig == "prepareAd(Landroid/view/View;)V":
+        if owner == "menu/SettingsMenu" and ERROR in sig:
             return ""
         if owner in ("MainActivity", "menu/GameFinishMenu") and any(
             p in sig for p in PLAY
@@ -371,10 +335,8 @@ def rewrite(t, text, counts):
         if t == MAIN:
             if sig == "".join(network.POST):
                 return body(m, [".locals 0", "return-void"])
-            if (
-                sig == "".join(network.RESPONSE)
-                or sig.startswith("lambda$onResponse$")
-                or (sig.startswith("$r8$lambda$") and "->lambda$onResponse$" in m[2])
+            if sig.startswith("lambda$onResponse$") or (
+                sig.startswith("$r8$lambda$") and "->lambda$onResponse$" in m[2]
             ):
                 return ""
         if t == network.SCENARIO and sig == network.LOAD_ICON:
